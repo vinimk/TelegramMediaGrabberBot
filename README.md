@@ -12,9 +12,14 @@ Of course the any_name can be change to any name that you want
 ```
 docker build -t any_name .
 ```
-The image will be built, then simply run it:
+The image will be built for the Docker host architecture (Linux x64 or arm64), with the .NET application published as a Native AOT executable. The image still includes yt-dlp, FFmpeg, Python, and Deno. Then simply run it:
 ```
 docker run -d any_name
+```
+
+To build and push a multi-architecture image for both supported platforms, use Docker Buildx:
+```
+docker buildx build --platform linux/amd64,linux/arm64 -t your_image_name --push .
 ```
 
 After that, the bot is up and running, any message that is sent to it or to a group it has access it will process it.

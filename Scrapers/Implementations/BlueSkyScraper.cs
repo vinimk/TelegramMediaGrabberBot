@@ -83,12 +83,13 @@ public class BlueSkyScraper : ScraperBase
 
             AppBsky.Richtext.Facet[] facets = facetsElement.EnumerateArray()
                 .Select(AppBsky.Richtext.Facet.FromJson)
+                .OfType<AppBsky.Richtext.Facet>()
                 .OrderByDescending(x => x.Index.ByteStart)
                 .ToArray();
 
             foreach (AppBsky.Richtext.Facet facet in facets)
             {
-                if (facet.Features.OfType<AppBsky.Richtext.FacetLink>().FirstOrDefault() is not { } link)
+                if (facet.Features?.OfType<AppBsky.Richtext.FacetLink>().FirstOrDefault() is not { } link)
                 {
                     continue;
                 }

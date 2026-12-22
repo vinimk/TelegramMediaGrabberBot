@@ -1,6 +1,7 @@
 ﻿using CommunityToolkit.Diagnostics;
 using System.Net.Http.Json;
 using TelegramMediaGrabberBot.DataStructures;
+using TelegramMediaGrabberBot.Serialization;
 using TelegramMediaGrabberBot.DataStructures.Medias;
 using Media = TelegramMediaGrabberBot.DataStructures.Medias.Media;
 
@@ -41,7 +42,7 @@ public class TwitterScraper : ScraperBase
             using HttpClient client = _httpClientFactory.CreateClient("default");
             client.DefaultRequestHeaders.UserAgent.ParseAdd("TelegramMediaGrabberBot");
 
-            FxTwitterResponse? response = await client.GetFromJsonAsync<FxTwitterResponse>(newUrl);
+            FxTwitterResponse? response = await client.GetFromJsonAsync(newUrl, FxTwitterJsonContext.Default.FxTwitterResponse);
 
             if (response != null &&
                 response.Post != null)

@@ -1,0 +1,115 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+	<_CarpaNetBuildTasksAssembly>$(NuGetPackageRoot)carpanet\1.1.0\tasks\net8.0\CarpaNet.BuildTasks.dll</_CarpaNetBuildTasksAssembly>
+  </PropertyGroup>
+
+  <UsingTask TaskName="CarpaNet.BuildTasks.ResolveLexiconTask"
+			 AssemblyFile="$(_CarpaNetBuildTasksAssembly)"
+			 Runtime="NET"
+			 Architecture="*" />
+  <UsingTask TaskName="CarpaNet.BuildTasks.AutoResolveLexiconDepsTask"
+			 AssemblyFile="$(_CarpaNetBuildTasksAssembly)"
+			 Runtime="NET"
+			 Architecture="*" />
+  <UsingTask TaskName="CarpaNet.BuildTasks.ResolveAuthorityLexiconsTask"
+			 AssemblyFile="$(_CarpaNetBuildTasksAssembly)"
+			 Runtime="NET"
+			 Architecture="*" />
+  <UsingTask TaskName="CarpaNet.BuildTasks.ResolveHandleLexiconsTask"
+			 AssemblyFile="$(_CarpaNetBuildTasksAssembly)"
+			 Runtime="NET"
+			 Architecture="*" />
+
+  <PropertyGroup>
+	<CarpaNet_LexiconCacheDir Condition="'$(CarpaNet_LexiconCacheDir)' == '' AND '$(BaseIntermediateOutputPath)' != ''">$(BaseIntermediateOutputPath)lexicon-cache\</CarpaNet_LexiconCacheDir>
+	<CarpaNet_LexiconCacheDir Condition="'$(CarpaNet_LexiconCacheDir)' == ''">obj\lexicon-cache\</CarpaNet_LexiconCacheDir>
+	<CarpaNet_LexiconCacheTtlHours Condition="'$(CarpaNet_LexiconCacheTtlHours)' == ''">24</CarpaNet_LexiconCacheTtlHours>
+	<CarpaNet_LexiconFailOnError Condition="'$(CarpaNet_LexiconFailOnError)' == ''">true</CarpaNet_LexiconFailOnError>
+	<CarpaNet_PlcDirectoryUrl Condition="'$(CarpaNet_PlcDirectoryUrl)' == ''">https://plc.directory</CarpaNet_PlcDirectoryUrl>
+	<CarpaNet_DnsServers Condition="'$(CarpaNet_DnsServers)' == ''"></CarpaNet_DnsServers>
+	<CarpaNet_LexiconAutoResolve Condition="'$(CarpaNet_LexiconAutoResolve)' == ''">false</CarpaNet_LexiconAutoResolve>
+	<CarpaNet_LexiconAutoResolveMaxDepth Condition="'$(CarpaNet_LexiconAutoResolveMaxDepth)' == ''">10</CarpaNet_LexiconAutoResolveMaxDepth>
+  </PropertyGroup>
+
+  <ItemGroup>
+	<CompilerVisibleProperty Include="CarpaNet_RootNamespace" />
+	<CompilerVisibleProperty Include="CarpaNet_EmitValidationAttributes" />
+	<CompilerVisibleProperty Include="CarpaNet_CborContextName" />
+	<CompilerVisibleProperty Include="CarpaNet_JsonContextName" />
+	<CompilerVisibleProperty Include="CarpaNet_SourceGen_RootNamespace" />
+	<CompilerVisibleProperty Include="CarpaNet_SourceGen_EmitValidationAttributes" />
+	<CompilerVisibleProperty Include="CarpaNet_SourceGen_CborContextName" />
+	<CompilerVisibleProperty Include="CarpaNet_SourceGen_JsonContextName" />
+	<CompilerVisibleProperty Include="CarpaNet_EmitXrpcEndpoints" />
+  </ItemGroup>
+
+  <ItemGroup>
+	<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="IsATProtoLexicon" />
+  </ItemGroup>
+
+  <Target Name="_CarpaNetResolveHandleLexicons"
+		  BeforeTargets="_CarpaNetMapLexiconFiles"
+		  Condition="'@(LexiconResolveHandle)' != ''">
+	<ResolveHandleLexiconsTask
+	  Handles="@(LexiconResolveHandle)"
+	  CacheDir="$(CarpaNet_LexiconCacheDir)"
+	  CacheTtlHours="$(CarpaNet_LexiconCacheTtlHours)"
+	  FailOnError="$(CarpaNet_LexiconFailOnError)"
+	  PlcDirectoryUrl="$(CarpaNet_PlcDirectoryUrl)"
+	  DnsServers="$(CarpaNet_DnsServers)">
+	  <Output TaskParameter="ResolvedLexiconFiles" ItemName="LexiconFiles" />
+	</ResolveHandleLexiconsTask>
+  </Target>
+
+  <Target Name="_CarpaNetResolveAuthorityLexicons"
+		  BeforeTargets="_CarpaNetMapLexiconFiles"
+		  Condition="'@(LexiconResolveAuthority)' != ''">
+	<ResolveAuthorityLexiconsTask
+	  Authorities="@(LexiconResolveAuthority)"
+	  CacheDir="$(CarpaNet_LexiconCacheDir)"
+	  CacheTtlHours="$(CarpaNet_LexiconCacheTtlHours)"
+	  FailOnError="$(CarpaNet_LexiconFailOnError)"
+	  PlcDirectoryUrl="$(CarpaNet_PlcDirectoryUrl)"
+	  DnsServers="$(CarpaNet_DnsServers)">
+	  <Output TaskParameter="ResolvedLexiconFiles" ItemName="LexiconFiles" />
+	</ResolveAuthorityLexiconsTask>
+  </Target>
+
+  <Target Name="_CarpaNetResolveLexicons"
+		  BeforeTargets="_CarpaNetMapLexiconFiles"
+		  Condition="'@(LexiconResolve)' != ''">
+	<ResolveLexiconTask
+	  Nsids="@(LexiconResolve)"
+	  CacheDir="$(CarpaNet_LexiconCacheDir)"
+	  CacheTtlHours="$(CarpaNet_LexiconCacheTtlHours)"
+	  FailOnError="$(CarpaNet_LexiconFailOnError)"
+	  PlcDirectoryUrl="$(CarpaNet_PlcDirectoryUrl)"
+	  DnsServers="$(CarpaNet_DnsServers)">
+	  <Output TaskParameter="ResolvedLexiconFiles" ItemName="LexiconFiles" />
+	</ResolveLexiconTask>
+  </Target>
+
+  <Target Name="_CarpaNetAutoResolveLexiconDeps"
+		  DependsOnTargets="_CarpaNetResolveHandleLexicons;_CarpaNetResolveAuthorityLexicons;_CarpaNetResolveLexicons"
+		  BeforeTargets="_CarpaNetMapLexiconFiles"
+		  Condition="'$(CarpaNet_LexiconAutoResolve)' == 'true' AND '@(LexiconFiles)' != ''">
+	<AutoResolveLexiconDepsTask
+	  LexiconFiles="@(LexiconFiles)"
+	  CacheDir="$(CarpaNet_LexiconCacheDir)"
+	  CacheTtlHours="$(CarpaNet_LexiconCacheTtlHours)"
+	  FailOnError="$(CarpaNet_LexiconFailOnError)"
+	  PlcDirectoryUrl="$(CarpaNet_PlcDirectoryUrl)"
+	  DnsServers="$(CarpaNet_DnsServers)"
+	  MaxDepth="$(CarpaNet_LexiconAutoResolveMaxDepth)">
+	  <Output TaskParameter="AdditionalResolvedFiles" ItemName="LexiconFiles" />
+	</AutoResolveLexiconDepsTask>
+  </Target>
+
+  <Target Name="_CarpaNetMapLexiconFiles"
+		  BeforeTargets="GenerateMSBuildEditorConfigFileShouldRun"
+		  DependsOnTargets="_CarpaNetResolveHandleLexicons;_CarpaNetResolveAuthorityLexicons;_CarpaNetResolveLexicons;_CarpaNetAutoResolveLexiconDeps">
+	<ItemGroup>
+	  <AdditionalFiles Include="@(LexiconFiles)" IsATProtoLexicon="true" />
+	</ItemGroup>
+  </Target>
+</Project>

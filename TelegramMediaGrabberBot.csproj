@@ -10,20 +10,21 @@
     <EnforceCodeStyleInBuild>True</EnforceCodeStyleInBuild>
     <LangVersion>preview</LangVersion>
     <NeutralLanguage>en-US</NeutralLanguage>
-    <IsTrimmable>false</IsTrimmable>
-    <IsAotCompatible>false</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="CliWrap" Version="3.12.0" />
     <PackageReference Include="CommunityToolkit.Diagnostics" Version="8.4.2" />
-    <PackageReference Include="CarpaNet" Version="1.1.0" />
+    <PackageReference Include="CarpaNet" Version="1.1.0" ExcludeAssets="build;buildMultitargeting;buildTransitive" />
     <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.Http.Polly" Version="11.0.1" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
+    <PackageReference Include="System.Formats.Cbor" Version="11.0.1" />
     <PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.23.0" />
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
     <PackageReference Include="Telegram.Bot" Version="22.10.5.2" />
@@ -36,6 +37,8 @@
   <ItemGroup>
     <LexiconResolve Include="app.bsky.feed.getPostThread" />
   </ItemGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)CarpaNet.BuildTasks.targets" />
 
   <ItemGroup>
     <Compile Update="Properties\Resources.Designer.cs">
