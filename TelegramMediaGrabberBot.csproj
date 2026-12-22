@@ -15,11 +15,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <None Include=".github\upgrades\scenarios\nuget-package-upgrade\plan.md" />
-    <None Include=".github\upgrades\scenarios\nuget-package-upgrade\scenario-instructions.md" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="CliWrap" Version="3.10.5" />
     <PackageReference Include="CommunityToolkit.Diagnostics" Version="8.4.2" />
     <PackageReference Include="CarpaNet" Version="1.1.0" />
