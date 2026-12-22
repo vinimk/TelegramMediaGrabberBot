@@ -1,15 +1,17 @@
 #See https://aka.ms/containerfastmode to understand how Visual Studio uses this Dockerfile to build your images for faster debugging.
 
-FROM mcr.microsoft.com/dotnet/runtime-deps:11.0 AS base
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS base
 
 RUN set -x && \
     apt update && \
-    apt install -y \
+    apt install -y --no-install-recommends \
         wget \
         python3 \
         python3-pip \
         p7zip-full \
-        curl
+        curl \
+        xz-utils && \
+    rm -rf /var/lib/apt/lists/*
 
 RUN set -x && \
     wget 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp' -P /tmp/yt-dlp/ && \
@@ -53,7 +55,6 @@ RUN dotnet restore "./TelegramMediaGrabberBot.csproj"
 ARG BUILD_CONFIGURATION=Release
 COPY . .
 WORKDIR "/src/."
-RUN dotnet build "TelegramMediaGrabberBot.csproj" -c $BUILD_CONFIGURATION -o /app/build
 
 FROM build AS publish
 ARG BUILD_CONFIGURATION=Release
