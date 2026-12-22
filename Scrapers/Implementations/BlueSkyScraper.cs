@@ -12,9 +12,10 @@ namespace TelegramMediaGrabberBot.Scrapers.Implementations;
 
 public class BlueSkyScraper : ScraperBase
 {
-    private static ATProtoClient? _atProtocol;
-    private static string? _userName;
-    private static string? _passWord;
+    private readonly string _userName;
+    private readonly string _password;
+    private readonly SemaphoreSlim _sessionLock = new(1, 1);
+    private ATProtoClient? _atProtocol;
 
     public BlueSkyScraper(IHttpClientFactory httpClientFactory, string userName, string password) : base(
         httpClientFactory)
@@ -22,34 +23,25 @@ public class BlueSkyScraper : ScraperBase
         Guard.IsNotNullOrWhiteSpace(userName);
         Guard.IsNotNullOrWhiteSpace(password);
         _userName = userName;
-        _passWord = password;
+        _password = password;
     }
 
     public override async Task<ScrapedData?> ExtractContentAsync(Uri postUrl, bool forceDownload = false)
     {
-        _atProtocol ??= await ATProtoClient.CreateWithSessionAsync(
-            identifier: _userName!,
-            password: _passWord!,
-            options: new ATProtoClientOptions
-            {
-                JsonOptions = ATProtoJsonContext.DefaultOptions,
-                CborContext = ATProtoCborContext.Default,
-                LoggerFactory = ApplicationLogging.LoggerFactory,
-                AutoRetryOnAuthFailure = true
-            });
-
-        string user = postUrl.Segments[2];
-        string rkey = postUrl.Segments[4];
-
-        if (rkey.EndsWith('/'))
+        string[] pathSegments = postUrl.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (pathSegments.Length != 4 ||
+            !pathSegments[0].Equals("profile", StringComparison.OrdinalIgnoreCase) ||
+            !pathSegments[2].Equals("post", StringComparison.OrdinalIgnoreCase))
         {
-            rkey = rkey[..^1];
+            return null;
         }
 
-        string url = $"at://{user}app.bsky.feed.post/{rkey}";
-        ATUri atUri = new(url);
+        string user = Uri.UnescapeDataString(pathSegments[1]);
+        string rkey = Uri.UnescapeDataString(pathSegments[3]);
+        ATUri atUri = new($"at://{user}/app.bsky.feed.post/{rkey}");
+        ATProtoClient atProtocol = await GetAtProtoClientAsync();
 
-        AppBsky.Feed.GetPostThreadOutput result = await _atProtocol.AppBskyFeedGetPostThreadAsync(
+        AppBsky.Feed.GetPostThreadOutput result = await atProtocol.AppBskyFeedGetPostThreadAsync(
             new AppBsky.Feed.GetPostThreadParameters
             {
                 Uri = atUri,
@@ -123,7 +115,7 @@ public class BlueSkyScraper : ScraperBase
                     Type = MediaType.Image,
                     Uri = new Uri(image.Fullsize)
                 };
-                scrapedData.Medias!.Add(media);
+                scrapedData.Medias.Add(media);
             }
         }
         else if (post.Embed is AppBsky.Embed.VideoView video)
@@ -137,7 +129,7 @@ public class BlueSkyScraper : ScraperBase
                     Type = MediaType.Video,
                     Stream = mediaDetails.Stream
                 };
-                scrapedData.Medias!.Add(media);
+                scrapedData.Medias.Add(media);
             }
         }
         else if (post.Embed is AppBsky.Embed.RecordWithMediaView record)
@@ -152,7 +144,7 @@ public class BlueSkyScraper : ScraperBase
                         Type = MediaType.Image,
                         Uri = new Uri(image.Fullsize)
                     };
-                    scrapedData.Medias!.Add(media);
+                    scrapedData.Medias.Add(media);
                 }
             }
             else if (record.Media is AppBsky.Embed.VideoView embedVideo)
@@ -165,11 +157,40 @@ public class BlueSkyScraper : ScraperBase
                         Type = MediaType.Video,
                         Stream = mediaDetails.Stream
                     };
-                    scrapedData.Medias!.Add(media);
+                    scrapedData.Medias.Add(media);
                 }
             }
         }
 
         return scrapedData;
+    }
+
+    private async Task<ATProtoClient> GetAtProtoClientAsync()
+    {
+        if (_atProtocol is not null)
+        {
+            return _atProtocol;
+        }
+
+        await _sessionLock.WaitAsync();
+        try
+        {
+            _atProtocol ??= await ATProtoClient.CreateWithSessionAsync(
+                identifier: _userName,
+                password: _password,
+                options: new ATProtoClientOptions
+                {
+                    JsonOptions = ATProtoJsonContext.DefaultOptions,
+                    CborContext = ATProtoCborContext.Default,
+                    LoggerFactory = ApplicationLogging.LoggerFactory,
+                    AutoRetryOnAuthFailure = true
+                });
+
+            return _atProtocol;
+        }
+        finally
+        {
+            _ = _sessionLock.Release();
+        }
     }
 }

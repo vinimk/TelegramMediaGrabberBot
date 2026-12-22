@@ -33,37 +33,37 @@ public static class YtDownloader
         LastUpdateOfYtDlp = new DateTime();
     }
 
-    public static async Task<MediaDetails?> DownloadVideoFromUrlAsync(string url, bool forceDownload = false,
-        bool updatedYtDl = false, string? username = null, string? password = null)
+    public static Task<MediaDetails?> DownloadVideoFromUrlAsync(string url, bool forceDownload = false,
+        bool updatedYtDl = false, string? username = null, string? password = null) =>
+        DownloadVideoFromUrlInternalAsync(url, forceDownload, updatedYtDl, username, password,
+            semaphoreAlreadyAcquired: false);
+
+    private static async Task<MediaDetails?> DownloadVideoFromUrlInternalAsync(string url, bool forceDownload,
+        bool updatedYtDl, string? username, string? password, bool semaphoreAlreadyAcquired)
     {
-        await _semaphore.WaitAsync();
+        if (!semaphoreAlreadyAcquired)
+        {
+            await _semaphore.WaitAsync();
+        }
+
         try
         {
-            bool hasAbsoluteUri = Uri.TryCreate(url, UriKind.Absolute, out Uri? uri);
-            bool isTikTokUrl = hasAbsoluteUri &&
-                               (uri!.Host.Equals("tiktok.com", StringComparison.OrdinalIgnoreCase) ||
-                                uri.Host.EndsWith(".tiktok.com", StringComparison.OrdinalIgnoreCase));
-            bool isInstagramUrl = hasAbsoluteUri &&
-                                  (uri!.Host.Equals("instagram.com", StringComparison.OrdinalIgnoreCase) ||
-                                   uri.Host.EndsWith(".instagram.com", StringComparison.OrdinalIgnoreCase) ||
-                                   uri.Host.Equals("ddinstagram.com", StringComparison.OrdinalIgnoreCase));
+            YtDlpProviderOptions provider = YtDlpProviderOptions.ForUrl(url);
+            bool hasCredentials = !string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password);
             string[] argumentsAuth = [];
-
-            if (!isInstagramUrl && !string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password))
+            if (provider.SupportsUsernamePasswordAuthentication &&
+                username is { Length: > 0 } userName && password is { Length: > 0 } userPassword)
             {
-                argumentsAuth = ["--username", username, "--password", password];
+                argumentsAuth = ["--username", userName, "--password", userPassword];
             }
-            else if (isInstagramUrl && !string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password))
+
+            if (provider.SkipsUsernamePasswordAuthentication && hasCredentials)
             {
                 log.LogInformation("Skipping Instagram username/password auth; yt-dlp Instagram extraction requires session cookies.");
             }
 
-            string[] userAgentArguments = isTikTokUrl
-                ? []
-                : ["--add-header", "User-Agent:facebookexternalhit/1.1"];
-            string[] continueOnErrorArguments = isInstagramUrl
-                ? ["--ignore-errors", "--no-abort-on-error"]
-                : [];
+            string[] userAgentArguments = provider.UserAgentArguments;
+            string[] continueOnErrorArguments = provider.ContinueOnErrorArguments;
 
             if (!forceDownload) //only use the getURL method if ForceDownload is disabled
             {
@@ -115,10 +115,10 @@ public static class YtDownloader
 
             Directory.CreateDirectory("tmp");
             string fileNamePrefix = Path.Combine("tmp", Guid.NewGuid().ToString("N"));
-            string fileName = isInstagramUrl
+            string fileName = provider.UsesPlaylistOutputTemplate
                 ? $"{fileNamePrefix}-%(playlist_index)s-%(id)s.%(ext)s"
                 : $"{fileNamePrefix}.mp4";
-            string[] executeArguments = isInstagramUrl ? [] : ["--exec", "echo"];
+            string[] executeArguments = provider.UsesPlaylistOutputTemplate ? [] : ["--exec", "echo"];
 
             IEnumerable<string> arguments =
             [
@@ -138,7 +138,7 @@ public static class YtDownloader
                 .WithArguments(arguments).WithValidation(CommandResultValidation.None)
                 .ExecuteBufferedAsync();
 
-            if (isInstagramUrl)
+            if (provider.UsesPlaylistOutputTemplate)
             {
                 FileInfo? downloadedVideo = Directory.EnumerateFiles("tmp", $"{Path.GetFileName(fileNamePrefix)}-*")
                     .Select(path => new FileInfo(path))
@@ -168,20 +168,18 @@ public static class YtDownloader
 
             if (File.Exists(fileName))
             {
-                Stream stream = File.OpenRead(fileName);
-
-                log.LogInformation("downloaded video for url {url} size: {size}MB", url,
-                    stream.Length / 1024.0f / 1024.0f);
-
-                if (stream.Length > _maxFileSize)
+                FileInfo fi = new(fileName);
+                if (fi.Length > _maxFileSize)
                 {
                     throw new InvalidOperationException("File too big");
                 }
 
+                Stream stream = File.OpenRead(fileName);
+                log.LogInformation("Downloaded video for URL {Url}, size: {Size} MB", url,
+                    fi.Length / 1024.0f / 1024.0f);
+
                 try
                 {
-                    FileInfo fi = new(fileName);
-
                     TagLib.File tfile = TagLib.File.Create(fileName, $"video/{fi.Extension.Replace(".", string.Empty)}",
                         ReadStyle.Average);
                     string? description, author;
@@ -230,7 +228,8 @@ public static class YtDownloader
 
                         if (!updatedYtDl)
                         {
-                            return await DownloadVideoFromUrlAsync(url, forceDownload, true);
+                            return await DownloadVideoFromUrlInternalAsync(url, forceDownload, true, username, password,
+                                semaphoreAlreadyAcquired: true);
                         }
                     }
                 }
@@ -238,7 +237,10 @@ public static class YtDownloader
         }
         finally
         {
-            _ = _semaphore.Release();
+            if (!semaphoreAlreadyAcquired)
+            {
+                _ = _semaphore.Release();
+            }
         }
 
         return null;

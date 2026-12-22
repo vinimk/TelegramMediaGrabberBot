@@ -37,19 +37,7 @@ internal static class ScrapeCommand
                 .AddEnvironmentVariables()
                 .Build();
 
-            AppSettings appSettings = configuration.Get<AppSettings>() ?? new AppSettings();
-            (string? blueSkyUserName, string? blueSkyPassword) = ReadCredentials(configuration, "BlueSkyAuth",
-                "BLUESKY_USERNAME", "BLUESKY_PASSWORD");
-            appSettings.BlueSkyAuth = blueSkyUserName is null
-                ? null
-                : new BlueSkyAuth { UserName = blueSkyUserName, Password = blueSkyPassword };
-            (string? instagramUserName, string? instagramPassword) = ReadCredentials(configuration, "InstagramAuth",
-                "INSTAGRAM_USERNAME", "INSTAGRAM_PASSWORD");
-            appSettings.InstagramAuth = instagramUserName is null
-                ? null
-                : new InstagramAuth { UserName = instagramUserName, Password = instagramPassword };
-            appSettings.NitterInstances ??= [];
-            appSettings.InstagramProxies ??= [];
+            AppSettings appSettings = AppSettingsLoader.Load(configuration);
 
             ApplicationLogging.LoggerFactory = NullLoggerFactory.Instance;
             ServiceCollection serviceCollection = new();
@@ -66,17 +54,14 @@ internal static class ScrapeCommand
             }
 
             List<ScrapeCommandMedia> mediaResults = [];
-            if (data.Medias is not null)
+            foreach (Media media in data.Medias)
             {
-                foreach (Media media in data.Medias)
-                {
-                    (long downloadedBytes, bool hasVideoStream) = await DownloadAndValidateMediaAsync(
-                        media, uri, appSettings.InstagramAuth?.UserName, appSettings.InstagramAuth?.Password);
-                    mediaResults.Add(new ScrapeCommandMedia(
-                        media.Type?.ToString(),
-                        downloadedBytes,
-                        hasVideoStream));
-                }
+                (long downloadedBytes, bool hasVideoStream) = await DownloadAndValidateMediaAsync(
+                    media, uri, appSettings.InstagramAuth?.UserName, appSettings.InstagramAuth?.Password);
+                mediaResults.Add(new ScrapeCommandMedia(
+                    media.Type?.ToString(),
+                    downloadedBytes,
+                    hasVideoStream));
             }
 
             bool mediaValidationSucceeded = mediaResults.All(item =>
@@ -88,7 +73,7 @@ internal static class ScrapeCommand
                 data.Type.ToString(),
                 data.Author,
                 data.Content,
-                data.GetTelegramFormatedText(isCaption: true),
+                data.GetTelegramFormattedText(isCaption: true),
                 mediaResults.ToArray());
 
             await Console.Out.WriteLineAsync(JsonSerializer.Serialize(result, ScrapeCommandJsonContext.Default.ScrapeCommandResult));
@@ -230,21 +215,7 @@ internal static class ScrapeCommand
         }
     }
 
-    private static (string? UserName, string? Password) ReadCredentials(IConfiguration configuration, string section,
-        string userNameVariable, string passwordVariable)
-    {
-        string? userName = configuration[userNameVariable] ?? configuration[$"{section}:UserName"];
-        string? password = configuration[passwordVariable] ?? configuration[$"{section}:Password"];
-        bool hasUserName = !string.IsNullOrWhiteSpace(userName);
-        bool hasPassword = !string.IsNullOrWhiteSpace(password);
-        if (hasUserName != hasPassword)
-        {
-            throw new InvalidOperationException($"Both {userNameVariable} and {passwordVariable} must be provided together.");
-        }
-
-        return hasUserName ? (userName, password) : (null, null);
     }
-}
 
 internal sealed record ScrapeCommandResult(
     string SourceUrl,

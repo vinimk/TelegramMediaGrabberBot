@@ -10,7 +10,9 @@ namespace TelegramMediaGrabberBot.TelegramHandler;
 
 public static class TelegramMessageProcessor
 {
-    public static async Task ProcessMesage(Scraper scrapper, Uri uri, Message message, ITelegramBotClient botClient,
+    private const long MaximumMediaSize = 50 * 1024 * 1024;
+
+    public static async Task ProcessMessage(Scraper scraper, Uri uri, Message message, ITelegramBotClient botClient,
         ILogger<TelegramUpdateHandler> logger, CancellationToken cancellationToken, bool forceDownload = false)
     {
         List<IAlbumInputMedia> albumMedia = [];
@@ -24,7 +26,7 @@ public static class TelegramMessageProcessor
             await botClient.SendChatAction(message.Chat, messageThreadId: messageThreadId, action: ChatAction.Typing,
                 cancellationToken: cancellationToken);
 
-            using ScrapedData? data = await scrapper.GetScrapedDataFromUrlAsync(uri, forceDownload);
+            using ScrapedData? data = await scraper.GetScrapedDataFromUrlAsync(uri, forceDownload);
 
             if (data != null)
             {
@@ -36,7 +38,7 @@ public static class TelegramMessageProcessor
                     case ScrapedDataType.Media:
                         try
                         {
-                            if (data.Medias!.Count != 0)
+                            if (data.Medias.Count != 0)
                             {
                                 foreach (Media media in data.Medias)
                                 {
@@ -52,15 +54,15 @@ public static class TelegramMessageProcessor
                                     {
                                         inputFile = InputFile.FromUri(media.Uri);
                                     }
-                                    else if (media.Stream != null &&
-                                             media.Stream.Length <= 52428800) //50mb, limit of telegram bot
+                                    else if (media.Stream is { CanSeek: true } stream &&
+                                             stream.Length <= MaximumMediaSize)
                                     {
-                                        inputFile = InputFile.FromStream(media.Stream, Guid.NewGuid().ToString());
+                                        inputFile = InputFile.FromStream(stream, Guid.NewGuid().ToString());
                                     }
                                     else
                                     {
-                                        ArgumentException argumentNullException = new("No URI or Stream for media");
-                                        throw argumentNullException;
+                                        throw new InvalidOperationException(
+                                            "Media must have a URI or a seekable stream within Telegram's 50 MB limit.");
                                     }
 
                                     IAlbumInputMedia inputMedia = media.Type == MediaType.Video
@@ -71,7 +73,7 @@ public static class TelegramMessageProcessor
                                     if (media == data.Medias.First())
                                     {
                                         ((InputMedia)inputMedia).Caption =
-                                            data.GetTelegramFormatedText(isSpoiler, true);
+                                            data.GetTelegramFormattedText(isSpoiler, true);
                                         ((InputMedia)inputMedia).ParseMode = ParseMode.Html;
                                     }
 
@@ -83,7 +85,7 @@ public static class TelegramMessageProcessor
                                     _ = await botClient.SendMediaGroup(message.Chat, messageThreadId: messageThreadId,
                                         media: albumMedia, cancellationToken: cancellationToken);
                                 }
-                                catch (Exception)
+                                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                                 {
                                     //workarround for telegram failing to download media directly
                                     logger.LogInformation(
@@ -92,17 +94,23 @@ public static class TelegramMessageProcessor
 
                                     albumMedia = [];
 
-                                    foreach (Media? media in data.Medias) //only try to force for videos for now
+                                    foreach (Media media in data.Medias)
                                     {
-                                        Stream? stream = await HttpUtils.GetStreamFromUrl(media.Uri!);
-                                        InputFileStream inputFile = InputFile.FromStream(stream!, Guid.NewGuid().ToString());
+                                        if (media.Uri is not { } mediaUri)
+                                        {
+                                            throw new InvalidOperationException(
+                                                "Cannot retry a media upload without a source URI.");
+                                        }
+
+                                        Stream stream = await HttpUtils.GetStreamFromUrlAsync(mediaUri, cancellationToken);
+                                        InputFileStream inputFile = InputFile.FromStream(stream, Guid.NewGuid().ToString());
 
                                         if (media.Type == MediaType.Video)
                                         {
                                             InputMediaVideo inputMedia = new(inputFile)
                                             {
                                                 HasSpoiler = isSpoiler,
-                                                Caption = data.GetTelegramFormatedText(isSpoiler, true),
+                                                Caption = data.GetTelegramFormattedText(isSpoiler, true),
                                                 ParseMode = ParseMode.Html
                                             };
                                             albumMedia.Add(inputMedia);
@@ -112,7 +120,7 @@ public static class TelegramMessageProcessor
                                             InputMediaPhoto inputMedia = new(inputFile)
                                             {
                                                 HasSpoiler = isSpoiler,
-                                                Caption = data.GetTelegramFormatedText(isSpoiler, true),
+                                                Caption = data.GetTelegramFormattedText(isSpoiler, true),
                                                 ParseMode = ParseMode.Html
                                             };
                                             albumMedia.Add(inputMedia);
@@ -125,45 +133,46 @@ public static class TelegramMessageProcessor
                             }
                             else
                             {
-                                throw new Exception();
+                                throw new InvalidOperationException("The scraper returned media data without media items.");
                             }
                         }
-                        catch (Exception ex)
+                        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                         {
                             logger.LogInformation(ex, "{uri} error, trying forceDownload", uri.AbsoluteUri);
 
                             if (!forceDownload)
                             {
-                                await ProcessMesage(scrapper, uri, message, botClient, logger, cancellationToken, true);
+                                await ProcessMessage(scraper, uri, message, botClient, logger, cancellationToken, true);
                             }
                         }
 
                         break;
                     case ScrapedDataType.Text:
                         _ = await botClient.SendMessage(message.Chat, messageThreadId: messageThreadId,
-                            text: data.GetTelegramFormatedText(isSpoiler), parseMode: ParseMode.Html,
+                            text: data.GetTelegramFormattedText(isSpoiler), parseMode: ParseMode.Html,
                             cancellationToken: cancellationToken);
                         break;
                 }
             }
             else
             {
-                throw new Exception();
+                throw new InvalidOperationException($"No scraped content was found for {uri}.");
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogError(ex, "Failed for {Message} for chat {chatName}, {threadId}", message.Text,
                 message.Chat.Title + message.Chat.Username, message.MessageThreadId);
         }
         finally
         {
-            albumMedia
-                .Select(x => x as InputMedia)
-                .Where(x => x != null && x.Media.FileType == FileType.Stream)
-                .Select(x => x!.Media as InputFileStream)
-                .ToList()
-                .ForEach(x => x!.Content.Dispose());
+            foreach (InputFileStream file in albumMedia
+                         .OfType<InputMedia>()
+                         .Select(media => media.Media)
+                         .OfType<InputFileStream>())
+            {
+                file.Content.Dispose();
+            }
         }
     }
 }

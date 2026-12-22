@@ -9,9 +9,11 @@
 *.user
 *.userosscache
 *.sln.docstates
-appsettings.json
 appsettings.Development.json
 IntegrationTests/provider-urls.env
+.env
+.env.*
+!.env.example
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs

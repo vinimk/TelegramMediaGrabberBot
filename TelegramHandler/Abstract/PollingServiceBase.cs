@@ -19,8 +19,7 @@ public abstract class PollingServiceBase<TReceiverService> : BackgroundService
         IServiceProvider serviceProvider, AppSettings appSettings)
     {
         Guard.IsNotNull(appSettings);
-        Guard.IsNotNull(appSettings.NitterInstances);
-        Guard.IsNotNull(appSettings.InstagramProxies);
+        Guard.IsNotNull(appSettings.InstagramMetadataHosts);
         Guard.IsNotNull(appSettings.SupportedWebSites);
         _serviceProvider = serviceProvider;
         _logger = logger;
@@ -43,17 +42,15 @@ public abstract class PollingServiceBase<TReceiverService> : BackgroundService
         {
             try
             {
-                // Create new IServiceScope on each iteration.
-                // This way we can leverage benefits of Scoped TReceiverService
-                // and typed HttpClient - we'll grab "fresh" instance each time
                 using IServiceScope scope = _serviceProvider.CreateScope();
                 TReceiverService receiver = scope.ServiceProvider.GetRequiredService<TReceiverService>();
 
                 await receiver.ReceiveAsync(stoppingToken);
             }
-            // Update Handler only captures exception inside update polling loop
-            // We'll catch all other exceptions here
-            // see: https://github.com/TelegramBots/Telegram.Bot/issues/1106
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Polling failed with exception");

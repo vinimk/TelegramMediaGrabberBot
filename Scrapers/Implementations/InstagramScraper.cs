@@ -9,52 +9,48 @@ namespace TelegramMediaGrabberBot.Scrapers.Implementations;
 
 public class InstagramScraper : ScraperBase
 {
-    private readonly List<string> _instagramProxies;
+    private readonly List<string> _metadataHosts;
     private readonly string? _password;
     private readonly string? _userName;
 
-    public InstagramScraper(IHttpClientFactory httpClientFactory, List<string> instagramProxies,
+    public InstagramScraper(IHttpClientFactory httpClientFactory, List<string> metadataHosts,
         string? userName = null, string? password = null)
         : base(httpClientFactory)
     {
-        Guard.IsNotNull(instagramProxies);
-        _instagramProxies = instagramProxies;
+        Guard.IsNotNull(metadataHosts);
+        _metadataHosts = metadataHosts;
         _userName = userName;
         _password = password;
     }
 
     public override async Task<ScrapedData?> ExtractContentAsync(Uri instagramUrl, bool forceDownload = false)
     {
-        ScrapedData? scrapedData = null;
-
-        for (int i = 0; i < 3; i++) //3 times for each
+        for (int attempt = 0; attempt < 3; attempt++)
         {
-            foreach (string hostUrl in _instagramProxies)
+            for (int hostIndex = 0; hostIndex < _metadataHosts.Count; hostIndex++)
             {
-                scrapedData = await ExtractFromMetaInstagram(hostUrl, instagramUrl);
-                if (scrapedData != null)
+                ScrapedData? scrapedData = await ExtractFromMetaInstagramAsync(_metadataHosts[hostIndex], instagramUrl);
+                if (scrapedData?.IsValid() == true)
                 {
                     return scrapedData;
                 }
 
-                await Task.Delay(2000);
+                if (hostIndex < _metadataHosts.Count - 1 || attempt < 2)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(2));
+                }
             }
         }
 
-        if (scrapedData == null || !scrapedData.IsValid())
-        {
-            MediaDetails? videoObj = await YtDownloader.DownloadVideoFromUrlAsync(instagramUrl.AbsoluteUri, username: _userName,
-                password: _password);
-            return videoObj != null
-                ? new ScrapedData { Type = ScrapedDataType.Media, Uri = instagramUrl, Medias = [videoObj] }
-                : null;
-        }
-
-        return scrapedData;
+        MediaDetails? video = await YtDownloader.DownloadVideoFromUrlAsync(instagramUrl.AbsoluteUri,
+            username: _userName, password: _password);
+        return video is not null
+            ? new ScrapedData { Type = ScrapedDataType.Media, Uri = instagramUrl, Medias = [video] }
+            : null;
     }
 
 
-    public async Task<ScrapedData?> ExtractFromMetaInstagram(string hostUrl, Uri instagramUrl)
+    private async Task<ScrapedData?> ExtractFromMetaInstagramAsync(string hostUrl, Uri instagramUrl)
     {
         UriBuilder newUriBuilder = new(instagramUrl.AbsoluteUri)
         {
@@ -72,7 +68,7 @@ public class InstagramScraper : ScraperBase
             client.DefaultRequestHeaders.UserAgent.ParseAdd("discordbot");
             client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 
-            HttpResponseMessage response = await client.GetAsync(newUrl);
+            using HttpResponseMessage response = await client.GetAsync(newUrl);
 
             _logger.LogInformation("url {url}", newUrl);
             _logger.LogInformation("response {response}", response.ToString());
@@ -80,7 +76,8 @@ public class InstagramScraper : ScraperBase
             if (response.IsSuccessStatusCode)
             {
                 HtmlDocument doc = new();
-                doc.Load(await response.Content.ReadAsStreamAsync());
+                using Stream responseStream = await response.Content.ReadAsStreamAsync();
+                doc.Load(responseStream);
                 IEnumerable<HtmlNode> metaNodes = doc.DocumentNode.SelectSingleNode("//head")!.Descendants("meta");
 
                 ScrapedData scraped = new()
@@ -119,7 +116,7 @@ public class InstagramScraper : ScraperBase
                         videoUrl = $"https://{hostUrl}{videoUrl}";
                     }
 
-                    scraped.Medias!.Add(new Media { Type = MediaType.Video, Uri = new Uri(videoUrl) });
+                    scraped.Medias.Add(new Media { Type = MediaType.Video, Uri = new Uri(videoUrl) });
                 }
                 else
                 {
@@ -136,7 +133,7 @@ public class InstagramScraper : ScraperBase
                             imageUrl = $"https://{hostUrl}{imageUrl}";
                         }
 
-                        scraped.Medias!.Add(new Media { Type = MediaType.Image, Uri = new Uri(imageUrl) });
+                        scraped.Medias.Add(new Media { Type = MediaType.Image, Uri = new Uri(imageUrl) });
                     }
                 }
 
@@ -146,8 +143,8 @@ public class InstagramScraper : ScraperBase
         }
         catch (Exception ex)
         {
-            _logger.LogInformation(ex, "Failed for DDInstagram");
-        } //empty catch, if there is any issue with one nitter instance, it will go to the next one
+            _logger.LogInformation(ex, "Failed to extract Instagram metadata from host {Host}", hostUrl);
+        }
 
         return null;
     }

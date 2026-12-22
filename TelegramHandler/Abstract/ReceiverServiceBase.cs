@@ -25,27 +25,15 @@ public abstract class ReceiverServiceBase<TUpdateHandler>(
     /// <returns></returns>
     public async Task ReceiveAsync(CancellationToken stoppingToken)
     {
-        try
+        ReceiverOptions receiverOptions = new()
         {
-            ReceiverOptions receiverOptions = new()
-            {
-                AllowedUpdates = [],
-                DropPendingUpdates = true
-            };
+            AllowedUpdates = [],
+            DropPendingUpdates = true
+        };
 
-            User me = await _botClient.GetMe(stoppingToken);
-            _logger.LogInformation("Start receiving updates for {BotName}", me.Username ?? "My Awesome Bot");
+        User me = await _botClient.GetMe(stoppingToken);
+        _logger.LogInformation("Start receiving updates for {BotName}", me.Username ?? "My Awesome Bot");
 
-
-            // Start receiving updates
-            await _botClient.ReceiveAsync(
-                _updateHandlers,
-                receiverOptions,
-                stoppingToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogCritical("Error receiving messages {ex}", ex);
-        }
+        await _botClient.ReceiveAsync(_updateHandlers, receiverOptions, stoppingToken);
     }
 }

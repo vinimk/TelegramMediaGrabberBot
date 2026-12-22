@@ -16,25 +16,29 @@ public class ClearTempBackgroundService : BackgroundService
         _timer = new PeriodicTimer(TimeSpan.FromHours((double)appSettings.HoursBetweenBackgroundTask));
     }
 
+    public override void Dispose()
+    {
+        _timer.Dispose();
+        base.Dispose();
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        while (await _timer.WaitForNextTickAsync(stoppingToken)
-               && !stoppingToken.IsCancellationRequested)
+        while (await _timer.WaitForNextTickAsync(stoppingToken))
         {
             try
             {
-                DirectoryInfo di = new("tmp");
-                IEnumerable<FileInfo> files = di.EnumerateFiles();
-                _logger.LogInformation("Found {files} to delete", files.Count());
+                FileInfo[] files = new DirectoryInfo("tmp").EnumerateFiles().ToArray();
+                _logger.LogInformation("Found {FileCount} temporary files", files.Length);
+                DateTime cutoff = DateTime.UtcNow.AddMinutes(-5);
                 foreach (FileInfo file in files)
                 {
                     try
                     {
-                        if (file.CreationTimeUtc <
-                            DateTime.UtcNow.AddMinutes(-5)) //not delete because if it recent could be in use
+                        if (file.CreationTimeUtc < cutoff)
                         {
                             file.Delete();
-                            _logger.LogInformation("Delted {file}", file.FullName);
+                            _logger.LogInformation("Deleted {File}", file.FullName);
                         }
                     }
                     catch (Exception ex)
