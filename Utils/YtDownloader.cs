@@ -39,12 +39,31 @@ public static class YtDownloader
         await _semaphore.WaitAsync();
         try
         {
+            bool hasAbsoluteUri = Uri.TryCreate(url, UriKind.Absolute, out Uri? uri);
+            bool isTikTokUrl = hasAbsoluteUri &&
+                               (uri!.Host.Equals("tiktok.com", StringComparison.OrdinalIgnoreCase) ||
+                                uri.Host.EndsWith(".tiktok.com", StringComparison.OrdinalIgnoreCase));
+            bool isInstagramUrl = hasAbsoluteUri &&
+                                  (uri!.Host.Equals("instagram.com", StringComparison.OrdinalIgnoreCase) ||
+                                   uri.Host.EndsWith(".instagram.com", StringComparison.OrdinalIgnoreCase) ||
+                                   uri.Host.Equals("ddinstagram.com", StringComparison.OrdinalIgnoreCase));
             string[] argumentsAuth = [];
 
-            if (!string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password))
+            if (!isInstagramUrl && !string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password))
             {
                 argumentsAuth = ["--username", username, "--password", password];
             }
+            else if (isInstagramUrl && !string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password))
+            {
+                log.LogInformation("Skipping Instagram username/password auth; yt-dlp Instagram extraction requires session cookies.");
+            }
+
+            string[] userAgentArguments = isTikTokUrl
+                ? []
+                : ["--add-header", "User-Agent:facebookexternalhit/1.1"];
+            string[] continueOnErrorArguments = isInstagramUrl
+                ? ["--ignore-errors", "--no-abort-on-error"]
+                : [];
 
             if (!forceDownload) //only use the getURL method if ForceDownload is disabled
             {
@@ -74,8 +93,9 @@ public static class YtDownloader
 
             List<string> argumentsFileSize =
             [ //"-vU"
-                ..argumentsAuth, "-O", "%(filesize,filesize_approx)s", "-f", _ytdlpFormat, "--add-header",
-                "User-Agent:facebookexternalhit/1.1", "--embed-metadata", "--exec", "echo", url
+                ..argumentsAuth, ..userAgentArguments, ..continueOnErrorArguments, "-O",
+                "%(filesize,filesize_approx)s", "-f", _ytdlpFormat,
+                "--embed-metadata", "--exec", "echo", url
             ];
 
             BufferedCommandResult dlFileSize = await Cli.Wrap("yt-dlp")
@@ -94,24 +114,50 @@ public static class YtDownloader
             }
 
             Directory.CreateDirectory("tmp");
-            string fileName = $"tmp/{Guid.NewGuid()}.mp4";
+            string fileNamePrefix = Path.Combine("tmp", Guid.NewGuid().ToString("N"));
+            string fileName = isInstagramUrl
+                ? $"{fileNamePrefix}-%(playlist_index)s-%(id)s.%(ext)s"
+                : $"{fileNamePrefix}.mp4";
+            string[] executeArguments = isInstagramUrl ? [] : ["--exec", "echo"];
 
             IEnumerable<string> arguments =
             [
                 ..argumentsAuth,
+                ..userAgentArguments,
+                ..continueOnErrorArguments,
                 //"-vU"
-                "-o", fileName, "-f", _ytdlpFormat, "--add-header", "User-Agent:facebookexternalhit/1.1"
+                "-o", fileName, "-f", _ytdlpFormat
                 //,"--ppa", $"FFmpeg:-max_muxing_queue_size 9999 -c:v libx264 -crf 23 -maxrate 4.5M -preset faster -flags +global_header -pix_fmt yuv420p -profile:v baseline -movflags +faststart -c:a aac -ac 2"
                 ,
-                "--embed-metadata", "--exec", "echo", url
+                "--embed-metadata",
+                ..executeArguments,
+                url
             ];
 
             BufferedCommandResult dlResult = await Cli.Wrap("yt-dlp")
                 .WithArguments(arguments).WithValidation(CommandResultValidation.None)
                 .ExecuteBufferedAsync();
 
-            if (dlResult.StandardOutput.Length >
-                0) //workarround for some providers (ie tiktok that return weird separated filenames)
+            if (isInstagramUrl)
+            {
+                FileInfo? downloadedVideo = Directory.EnumerateFiles("tmp", $"{Path.GetFileName(fileNamePrefix)}-*")
+                    .Select(path => new FileInfo(path))
+                    .Where(file => file.Extension.Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
+                                   file.Extension.Equals(".m4v", StringComparison.OrdinalIgnoreCase) ||
+                                   file.Extension.Equals(".mov", StringComparison.OrdinalIgnoreCase) ||
+                                   file.Extension.Equals(".mkv", StringComparison.OrdinalIgnoreCase) ||
+                                   file.Extension.Equals(".webm", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(file => GetPlaylistIndex(file.Name))
+                    .FirstOrDefault();
+                fileName = downloadedVideo?.FullName ?? string.Empty;
+                if (downloadedVideo is null)
+                {
+                    throw new InvalidOperationException(
+                        $"yt-dlp did not produce an Instagram video (exit code {dlResult.ExitCode}): {dlResult.StandardError.Trim()}");
+                }
+            }
+            else if (dlResult.StandardOutput.Length >
+                     0) //workarround for some providers (ie tiktok that return weird separated filenames)
             {
                 log.LogInformation("Info: {buffer}", dlResult.StandardOutput);
 
@@ -196,6 +242,16 @@ public static class YtDownloader
         }
 
         return null;
+    }
+
+    private static int GetPlaylistIndex(string fileName)
+    {
+        int firstSeparator = fileName.IndexOf('-');
+        int secondSeparator = firstSeparator < 0 ? -1 : fileName.IndexOf('-', firstSeparator + 1);
+        return secondSeparator > firstSeparator + 1 &&
+               int.TryParse(fileName.AsSpan(firstSeparator + 1, secondSeparator - firstSeparator - 1), out int index)
+            ? index
+            : int.MaxValue;
     }
 
     public static async Task UpdateYtDlpAsync()
