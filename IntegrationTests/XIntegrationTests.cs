@@ -3,7 +3,7 @@ namespace TelegramMediaGrabberBot.IntegrationTests;
 public class XIntegrationTests
 {
     public static TheoryData<string, string> ProviderFixtures => ProviderIntegrationTestSupport.GetConfiguredFixtures(
-        ("X", "X_TEST_URL"),
+        ("X multiple images", "X_TEST_URL"),
         ("X video", "X_VIDEO_TEST_URL"),
         ("X image", "X_IMAGE_TEST_URL"));
 

@@ -3,7 +3,10 @@ namespace TelegramMediaGrabberBot.IntegrationTests;
 public class InstagramIntegrationTests
 {
     public static TheoryData<string, string> ProviderFixtures => ProviderIntegrationTestSupport.GetConfiguredFixtures(
-        ("Instagram post", "INSTAGRAM_TEST_POST_URL"),
+        ("Instagram mixed carousel", "INSTAGRAM_MIXED_CAROUSEL_TEST_URL"),
+        ("Instagram single image", "INSTAGRAM_SINGLE_IMAGE_TEST_URL"),
+        ("Instagram image carousel", "INSTAGRAM_IMAGE_CAROUSEL_TEST_URL"),
+        ("Instagram video carousel", "INSTAGRAM_VIDEO_CAROUSEL_TEST_URL"),
         ("Instagram reel", "INSTAGRAM_TEST_REELS_URL"));
 
     [Theory]
