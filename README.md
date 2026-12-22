@@ -24,6 +24,17 @@ docker buildx build --platform linux/amd64,linux/arm64 -t your_image_name --push
 
 After that, the bot is up and running, any message that is sent to it or to a group it has access it will process it.
 
+# Fast local development
+
+For faster local iterations, build the SDK-backed local target. It runs `dotnet watch` directly against your mounted source tree: no `dotnet publish` step and no NativeAOT compilation. Rebuild the image when the Dockerfile or dependencies change; ordinary source edits are picked up by `dotnet watch`:
+
+```powershell
+docker build --target local -t telegram-media-grabber:local .
+docker run --rm -v "${PWD}:/src" -w /src telegram-media-grabber:local
+```
+
+The default Docker build and the Buildx deployment command above continue to produce the NativeAOT image for live deployment.
+
 # Docker provider integration tests
 
 Integration tests run on the host and use `docker run` to execute the production Native AOT image's scraper mode. The container performs extraction, downloads every extracted media item, and uses `ffprobe` to confirm that each file contains a decodable image or video stream before returning structured JSON. The host-side tests require positive downloaded-byte counts and validated media alongside the source, media types, and Telegram-formatted caption. They do not contact Telegram. Gfycat is explicitly skipped because the service has shut down.

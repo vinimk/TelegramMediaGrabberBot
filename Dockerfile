@@ -43,6 +43,13 @@ RUN case "$TARGETARCH" in \
     esac && \
     dotnet publish "TelegramMediaGrabberBot.csproj" -c "$BUILD_CONFIGURATION" -r "$RID" -o /app/publish -p:PublishAot=true -p:UseAppHost=true
 
+FROM base AS local
+WORKDIR /src
+ENV DOTNET_USE_POLLING_FILE_WATCHER=1
+COPY --from=build /usr/share/dotnet /usr/share/dotnet
+COPY --from=build /src /src
+ENTRYPOINT ["/usr/share/dotnet/dotnet", "watch", "run", "--project", "/src/TelegramMediaGrabberBot.csproj"]
+
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish/TelegramMediaGrabberBot /app/publish/appsettings.json ./
