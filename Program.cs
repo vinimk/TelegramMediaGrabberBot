@@ -4,6 +4,12 @@ using TelegramMediaGrabberBot.Config;
 using TelegramMediaGrabberBot.Services;
 using TelegramMediaGrabberBot.TelegramHandler;
 
+if (args.Length > 0 && args[0] == "--scrape")
+{
+    Environment.ExitCode = await ScrapeCommand.RunAsync(args[1..]);
+    return;
+}
+
 IHost host = Host.CreateDefaultBuilder(args)
     .ConfigureServices((hostContext, services) =>
     {

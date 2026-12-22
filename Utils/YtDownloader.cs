@@ -16,7 +16,7 @@ public static class YtDownloader
 
     private static readonly string[] updateArguments =
     [
-        "-U"
+        "-m", "pip", "install", "--upgrade", "yt-dlp[default,curl-cffi]"
     ];
 
     private static readonly int
@@ -93,6 +93,7 @@ public static class YtDownloader
                 }
             }
 
+            Directory.CreateDirectory("tmp");
             string fileName = $"tmp/{Guid.NewGuid()}.mp4";
 
             IEnumerable<string> arguments =
@@ -203,7 +204,7 @@ public static class YtDownloader
 
         StringBuilder stdOutBufferUpdate = new();
 
-        _ = await Cli.Wrap("yt-dlp")
+        _ = await Cli.Wrap("/opt/yt-dlp/bin/python")
             .WithArguments(updateArguments)
             .WithValidation(CommandResultValidation.None)
             .WithStandardOutputPipe(PipeTarget.ToStringBuilder(stdOutBufferUpdate))

@@ -41,6 +41,12 @@
   <Import Project="$(MSBuildThisFileDirectory)CarpaNet.BuildTasks.targets" />
 
   <ItemGroup>
+    <Compile Remove="IntegrationTests\**\*.cs" />
+    <Content Remove="IntegrationTests\**\*" />
+    <None Remove="IntegrationTests\**\*" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Update="Properties\Resources.Designer.cs">
       <DesignTime>True</DesignTime>
       <AutoGen>True</AutoGen>

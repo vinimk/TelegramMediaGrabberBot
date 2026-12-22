@@ -1,23 +1,21 @@
 #See https://aka.ms/containerfastmode to understand how Visual Studio uses this Dockerfile to build your images for faster debugging.
 
-FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS base
+FROM mcr.microsoft.com/dotnet/runtime-deps:11.0 AS base
 
 RUN set -x && \
     apt update && \
     apt install -y --no-install-recommends \
         wget \
         python3 \
-        python3-pip \
+        python3-venv \
         p7zip-full \
         curl \
         xz-utils && \
     rm -rf /var/lib/apt/lists/*
 
-RUN set -x && \
-    wget 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp' -P /tmp/yt-dlp/ && \
-    chmod -R a+x /tmp/yt-dlp/* && \
-    mv /tmp/yt-dlp/yt-dlp /usr/local/bin/ && \
-    rm -rf /tmp/*
+RUN python3 -m venv /opt/yt-dlp && \
+    /opt/yt-dlp/bin/pip install --no-cache-dir "yt-dlp[default,curl-cffi]" && \
+    ln -s /opt/yt-dlp/bin/yt-dlp /usr/local/bin/yt-dlp
 
 RUN set -x && \
     ARCH=`uname -m` && \
@@ -26,7 +24,6 @@ RUN set -x && \
         chmod -R a+x /tmp/ffmpeg/* && \
         mv $(find /tmp/ffmpeg/* -name ffmpeg) /usr/local/bin/ && \
         mv $(find /tmp/ffmpeg/* -name ffprobe) /usr/local/bin/ && \
-        mv $(find /tmp/ffmpeg/* -name ffplay) /usr/local/bin/ && \
         rm -rf /tmp/* ; \
     else \
         if [ "$ARCH" = "aarch64" ]; then ARCH='arm64'; fi && \
@@ -38,8 +35,9 @@ RUN set -x && \
     fi
 
 RUN set -x && \
-    wget https://deno.land/install.sh  -P /tmp/deno/ && \
-    sh /tmp/deno/install.sh
+    wget https://deno.land/install.sh -P /tmp/deno/ && \
+    DENO_INSTALL=/usr/local sh /tmp/deno/install.sh && \
+    rm -rf /tmp/*
 
 WORKDIR /app
 

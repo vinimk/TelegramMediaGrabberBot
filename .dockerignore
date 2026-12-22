@@ -4,6 +4,7 @@
 **/.git
 **/.gitignore
 **/.project
+IntegrationTests/provider-urls.env
 **/.settings
 **/.toolstarget
 **/.vs

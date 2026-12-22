@@ -12,7 +12,7 @@ Of course the any_name can be change to any name that you want
 ```
 docker build -t any_name .
 ```
-The image will be built for the Docker host architecture (Linux x64 or arm64), with the .NET application published as a Native AOT executable. The image still includes yt-dlp, FFmpeg, Python, and Deno. Then simply run it:
+The image will be built for the Docker host architecture (Linux x64 or arm64), with the .NET application published as a Native AOT executable. The final image uses .NET's runtime-deps base rather than the ASP.NET runtime because the AOT executable does not need the managed runtime. It includes yt-dlp and Python; FFmpeg is used to merge or process media, and Deno enables yt-dlp's JavaScript support for sites such as YouTube. Then simply run it:
 ```
 docker run -d any_name
 ```
@@ -23,3 +23,18 @@ docker buildx build --platform linux/amd64,linux/arm64 -t your_image_name --push
 ```
 
 After that, the bot is up and running, any message that is sent to it or to a group it has access it will process it.
+
+# Docker provider integration tests
+
+Integration tests run on the host and use `docker run` to execute the production Native AOT image's scraper mode. The container performs extraction, downloads every extracted media item, and uses `ffprobe` to confirm that each file contains a decodable image or video stream before returning structured JSON. The host-side tests require positive downloaded-byte counts and validated media alongside the source, media types, and Telegram-formatted caption. They do not contact Telegram. Gfycat is explicitly skipped because the service has shut down.
+
+Choose public post URLs and put them in `IntegrationTests/provider-urls.env` (start from `IntegrationTests/provider-urls.env.example`). Each non-empty provider URL is included in test discovery. Instagram supports separate post and Reels fixtures. Credentials in the env file are passed only into the Docker container. Build the production image, then run the integration project from Visual Studio Test Explorer or the command line:
+
+```powershell
+Copy-Item IntegrationTests/provider-urls.env.example IntegrationTests/provider-urls.env
+# Edit provider-urls.env with fixture URLs and credentials.
+docker build -t telegram-media-grabber-test:local .
+dotnet test IntegrationTests/TelegramMediaGrabberBot.IntegrationTests.csproj
+```
+
+The tests automatically locate `IntegrationTests/provider-urls.env`; set `PROVIDER_TEST_ENV_FILE` if it is elsewhere. To use a differently tagged app image, set `SCRAPER_DOCKER_IMAGE`. The `--scrape <url>` mode prints a single JSON result and exits without starting Telegram polling. It returns a nonzero status if an extracted media item cannot be downloaded, exceeds 50 MB, or cannot be decoded by `ffprobe`; diagnostics are written to standard error.
