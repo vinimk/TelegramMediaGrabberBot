@@ -12,7 +12,7 @@ Of course the any_name can be change to any name that you want
 ```
 docker build -t any_name .
 ```
-The image will be built for the Docker host architecture (Linux x64 or arm64), with the .NET application published as a Native AOT executable. The final image uses .NET's runtime-deps base rather than the ASP.NET runtime because the AOT executable does not need the managed runtime. It includes yt-dlp and Python; FFmpeg is used to merge or process media, and Deno enables yt-dlp's JavaScript support for sites such as YouTube. Then simply run it:
+The image will be built for the Docker host architecture (Linux x64 or arm64), with the .NET application published as a musl Native AOT executable. The final image uses Alpine and does not include the .NET runtime; the standalone executable only needs native system libraries. Alpine packages provide yt-dlp's Python environment, FFmpeg, 7-Zip, and Deno. Then simply run it:
 ```
 docker run -d any_name
 ```
