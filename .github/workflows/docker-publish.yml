@@ -4,6 +4,13 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".github/dependabot.yml"
+      - ".github/workflows/dependabot-auto-merge.yml"
+      - ".gitignore"
+      - "LICENSE"
   workflow_dispatch: # lets you trigger a build manually from the Actions tab
 
 env:
