@@ -44,7 +44,7 @@ RUN ARCH="${TARGETARCH:-$(uname -m)}" && \
         arm64|aarch64) RID=linux-musl-arm64 ;; \
         *) echo "Unsupported Docker target architecture: $ARCH" >&2; exit 1 ;; \
     esac && \
-    dotnet publish "TelegramMediaGrabberBot.csproj" -c "$BUILD_CONFIGURATION" -r "$RID" -o /app/publish -p:PublishAot=true -p:UseAppHost=true
+    dotnet publish "TelegramMediaGrabberBot.csproj" -c "$BUILD_CONFIGURATION" -r "$RID" -o /app/publish -p:PublishAot=true -p:UseAppHost=true --verbosity normal
 
 FROM base AS final
 WORKDIR /app
