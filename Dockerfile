@@ -3,7 +3,6 @@
 FROM alpine:3.22 AS base
 
 RUN apk add --no-cache \
-        7zip \
         ca-certificates \
         deno \
         ffmpeg \

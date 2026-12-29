@@ -1,0 +1,11 @@
+services:
+  bot:
+    image: ghcr.io/vinimk/telegrammediagrabberbot:latest
+    env_file:
+      - .env
+    restart: unless-stopped
+    volumes:
+      - telegram-media-grabber-data:/app/data
+
+volumes:
+  telegram-media-grabber-data:

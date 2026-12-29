@@ -3,20 +3,71 @@ This bot once added will download posts, medias(video/images) from various websi
 This project is configured to run in Docker, which provides yt-dlp and FFmpeg. The current default download paths use the existing yt-dlp implementation; gallery-dl remains in the codebase and image but is not currently used by the normal scraper routes.
 
 # Usage and deploy
-First, clone the repository on the machine you want to deploy, create a Telegram bot with @BotFather, and make sure it is allowed to see group messages (configure the bot's privacy setting with BotFather). Copy `.env.example` to `.env` and set `TELEGRAM_BOT_TOKEN` there. Optional Bluesky credentials can also be set in `.env`; keep this file private because it is excluded from Git. `appsettings.json` contains only non-secret application settings. The bot processes supported links in any chat where it can receive messages.
-The bot uses its existing provider-specific extractors and yt-dlp download paths. gallery-dl was added for evaluation, but it is not active in the standard scraper routing. The latest targeted integration run passed both configured Instagram fixtures (carousel and Reel) with yt-dlp; this confirms those fixtures worked at test time, but does not guarantee all Instagram posts or videos will work.
-Your machine should have docker and docker-compose working, go to the directory that the cloned repo is, then you just run the commands:
-Of course the any_name can be change to any name that you want
-```
-docker build --target final -t any_name .
-```
-The image will be built for the Docker host architecture (Linux x64 or arm64), with the .NET application published as a musl Native AOT executable. The final image uses Alpine and does not include the .NET runtime; the standalone executable only needs native system libraries. Alpine packages provide gallery-dl and yt-dlp in a shared Python environment, FFmpeg, 7-Zip, and Deno. Then run it:
-```
-docker run -d any_name
+
+First, create a Telegram bot with @BotFather and make sure it is allowed to see group messages (configure the bot's privacy setting with BotFather). The bot processes supported links in any chat where it can receive messages.
+
+You must supply an `.env` file. Clone the repository, copy `.env.example` to `.env`, and set `TELEGRAM_BOT_TOKEN` there:
+
+```powershell
+Copy-Item .env.example .env
+# Edit .env and set TELEGRAM_BOT_TOKEN (and optional Bluesky credentials).
 ```
 
-To build and push a multi-architecture image for both supported platforms, use Docker Buildx:
+Keep `.env` private; it is excluded from Git. `appsettings.json` contains only non-secret application settings.
+
+## Run the published image with Docker Compose
+
+The repository includes `docker-compose.yml` and uses the prebuilt image published to GitHub Container Registry. Docker Compose automatically reads `.env` and passes it to the container:
+
+```powershell
+docker compose up -d
 ```
+
+To update to the newest published image:
+
+```powershell
+docker compose pull
+docker compose up -d
+```
+
+View or follow application logs with:
+
+```powershell
+docker compose logs --follow
+```
+
+Stop the bot with:
+
+```powershell
+docker compose down
+```
+
+## Run the published image directly
+
+If you do not want to use Docker Compose, run the image directly while providing `.env`:
+
+```powershell
+docker run -d --name telegram-media-grabber --restart unless-stopped --env-file .env ghcr.io/vinimk/telegrammediagrabberbot:latest
+```
+
+If the package is private, authenticate before pulling:
+
+```powershell
+docker login ghcr.io
+```
+
+Docker builds are only needed for local source changes or custom images. The published image is a Linux amd64 musl Native AOT executable in an Alpine image; it does not include the .NET runtime. Alpine packages provide gallery-dl and yt-dlp in a shared Python environment, FFmpeg, and Deno. The current default download paths use yt-dlp; gallery-dl remains in the image but is not active in the standard scraper routing.
+
+To build the image locally instead:
+
+```powershell
+docker build --target final -t telegram-media-grabber:local .
+docker run -d --name telegram-media-grabber --restart unless-stopped --env-file .env telegram-media-grabber:local
+```
+
+To build and push a multi-architecture image for supported platforms, use Docker Buildx:
+
+```powershell
 docker buildx build --platform linux/amd64,linux/arm64 --target final -t your_image_name --push .
 ```
 
@@ -32,7 +83,7 @@ For faster local iterations, build the SDK-backed local target. It runs `dotnet 
 
 ```powershell
 docker build --target local -t telegram-media-grabber:local .
-docker run --rm -v "${PWD}:/src" -w /src telegram-media-grabber:local
+docker run --rm --env-file .env -v "${PWD}:/src" -w /src telegram-media-grabber:local
 ```
 
 A plain `docker build` defaults to the SDK-backed local stage and skips Native AOT. Use `--target final` only when building the production image; that stage publishes the musl Native AOT executable.
