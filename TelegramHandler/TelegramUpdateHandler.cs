@@ -1,5 +1,4 @@
-﻿using CommunityToolkit.Diagnostics;
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using Telegram.Bot;
 using Telegram.Bot.Exceptions;
 using Telegram.Bot.Polling;
@@ -11,6 +10,44 @@ namespace TelegramMediaGrabberBot.TelegramHandler;
 
 public partial class TelegramUpdateHandler : IUpdateHandler
 {
+    private readonly ILogger<TelegramUpdateHandler> _logger;
+    private readonly Scraper _scraper;
+    private readonly IReadOnlyList<string> _supportedWebSites;
+
+    public TelegramUpdateHandler(ILogger<TelegramUpdateHandler> logger, AppSettings appSettings,
+        IHttpClientFactory httpClientFactory)
+    {
+        ArgumentNullException.ThrowIfNull(appSettings);
+        _logger = logger;
+        _scraper = new Scraper(httpClientFactory, appSettings);
+        _supportedWebSites = appSettings.SupportedWebSites ?? [];
+    }
+
+    public Task HandleUpdateAsync(ITelegramBotClient botClient, Update update, CancellationToken cancellationToken)
+    {
+        return update.Message is { } message
+            ? HandleMessageAsync(botClient, message, cancellationToken)
+            : Task.CompletedTask;
+    }
+
+    public async Task HandlePollingErrorAsync(ITelegramBotClient botClient, Exception exception,
+        CancellationToken cancellationToken)
+    {
+        string errorMessage = exception switch
+        {
+            ApiRequestException apiException =>
+                $"Telegram API Error:\n[{apiException.ErrorCode}]\n{apiException.Message}",
+            _ => exception.ToString()
+        };
+
+        _logger.LogInformation("Telegram polling error: {ErrorMessage}", errorMessage);
+
+        if (exception is RequestException)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+        }
+    }
+
     public Task HandleErrorAsync(ITelegramBotClient botClient, Exception exception, HandleErrorSource source,
         CancellationToken cancellationToken)
     {
@@ -18,26 +55,19 @@ public partial class TelegramUpdateHandler : IUpdateHandler
         return Task.CompletedTask;
     }
 
-    private async Task BotOnMessageReceived(ITelegramBotClient botClient, Message message,
+    private async Task HandleMessageAsync(ITelegramBotClient botClient, Message message,
         CancellationToken cancellationToken)
     {
         try
         {
-            if (message.Text is not { } messageText)
+            if (message.Text is not { } text)
             {
                 return;
             }
 
-            if (messageText.Contains('@'))
-            {
-                string command = messageText.Split('@', 2)[0];
-                if (command == "/acende")
-                {
-                    await SendRojao(botClient, message, cancellationToken);
-                }
-            }
+            await HandleAcendeCommandAsync(botClient, message, text, cancellationToken);
 
-            foreach (Match match in LinkParser.Matches(messageText))
+            foreach (Match match in UrlRegex().Matches(text))
             {
                 string url = match.Value.TrimEnd('.', ',', '!', '?', ')', ']', '}');
                 if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) || !IsSupportedWebsite(uri))
@@ -45,107 +75,75 @@ public partial class TelegramUpdateHandler : IUpdateHandler
                     continue;
                 }
 
-                await TelegramMessageProcessor.ProcessMessage(_scraper, uri, message, botClient, _logger,
-                    cancellationToken);
+                await TelegramMessageProcessor.ProcessMessage(
+                    _scraper, uri, message, botClient, _logger, cancellationToken);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
-            _logger.LogError(ex, "{Message} {ChatName}", message.Text, message.Chat.Title + message.Chat.Username);
+            _logger.LogError(exception, "Failed to process message {Message} in chat {ChatName}",
+                message.Text, message.Chat.Title + message.Chat.Username);
         }
     }
 
-    private static async Task SendRojao(ITelegramBotClient botClient, Message message,
+    private static async Task HandleAcendeCommandAsync(ITelegramBotClient botClient, Message message,
+        string text, CancellationToken cancellationToken)
+    {
+        if (text.Split('@', 2)[0] != "/acende")
+        {
+            return;
+        }
+
+        await SendRojaoAsync(botClient, message, cancellationToken);
+    }
+
+    private static async Task SendRojaoAsync(ITelegramBotClient botClient, Message message,
         CancellationToken cancellationToken)
     {
-        _ = await botClient.SendMessage(message.Chat, "pra pra", cancellationToken: cancellationToken);
-        await Task.Delay(200, cancellationToken);
-        _ = await botClient.SendMessage(message.Chat, "pra", cancellationToken: cancellationToken);
-        await Task.Delay(100, cancellationToken);
-        _ = await botClient.SendMessage(message.Chat, "pra", cancellationToken: cancellationToken);
-        await Task.Delay(100, cancellationToken);
-        _ = await botClient.SendMessage(message.Chat, "pra pra pra pra pra", cancellationToken: cancellationToken);
-        await Task.Delay(400, cancellationToken);
-        _ = await botClient.SendMessage(message.Chat, "POOOOOWW", cancellationToken: cancellationToken);
+        await SendStepAsync(botClient, message, "pra pra", 200, cancellationToken);
+        await SendStepAsync(botClient, message, "pra", 100, cancellationToken);
+        await SendStepAsync(botClient, message, "pra", 100, cancellationToken);
+        await SendStepAsync(botClient, message, "pra pra pra pra pra", 400, cancellationToken);
+        await SendStepAsync(botClient, message, "POOOOOWW", 0, cancellationToken);
     }
 
-    #region variables
-
-    private readonly ILogger<TelegramUpdateHandler> _logger;
-    private readonly Scraper _scraper;
-
-    private static readonly Regex LinkParser = UrlRegex();
-    private readonly List<string> _supportedWebSites;
-
-    private bool IsSupportedWebsite(Uri uri) => _supportedWebSites.Any(site =>
+    private static async Task SendStepAsync(ITelegramBotClient botClient, Message message, string text,
+        int delayMilliseconds, CancellationToken cancellationToken)
     {
-        string configuredSite = site.Trim();
+        _ = await botClient.SendMessage(message.Chat, text, cancellationToken: cancellationToken);
+        if (delayMilliseconds > 0)
+        {
+            await Task.Delay(delayMilliseconds, cancellationToken);
+        }
+    }
+
+    private bool IsSupportedWebsite(Uri uri)
+    {
+        return _supportedWebSites.Any(configuredSite => MatchesWebsite(uri, configuredSite));
+    }
+
+    private static bool MatchesWebsite(Uri uri, string configuredSite)
+    {
+        configuredSite = configuredSite.Trim();
         int pathStart = configuredSite.IndexOf('/');
         string configuredHost = pathStart < 0 ? configuredSite : configuredSite[..pathStart];
+
         bool hostMatches = uri.Host.Equals(configuredHost, StringComparison.OrdinalIgnoreCase) ||
                            uri.Host.EndsWith($".{configuredHost}", StringComparison.OrdinalIgnoreCase);
-        if (!hostMatches)
+        if (!hostMatches || pathStart < 0)
         {
-            return false;
-        }
-
-        if (pathStart < 0)
-        {
-            return true;
+            return hostMatches;
         }
 
         string configuredPath = $"/{configuredSite[(pathStart + 1)..].Trim('/')}";
         return uri.AbsolutePath.Equals(configuredPath, StringComparison.OrdinalIgnoreCase) ||
                uri.AbsolutePath.StartsWith($"{configuredPath}/", StringComparison.OrdinalIgnoreCase);
-    });
-
-    #endregion
-
-    #region Construtors and handlers
-
-    public TelegramUpdateHandler(ITelegramBotClient botClient, ILogger<TelegramUpdateHandler> logger,
-        AppSettings appSettings, IHttpClientFactory httpClientFactory)
-    {
-        Guard.IsNotNull(appSettings);
-        Guard.IsNotNull(appSettings.SupportedWebSites);
-        _logger = logger;
-        _scraper = new Scraper(httpClientFactory, appSettings);
-        _supportedWebSites = appSettings.SupportedWebSites;
-    }
-
-    public Task HandleUpdateAsync(ITelegramBotClient botClient, Update update, CancellationToken cancellationToken)
-    {
-        return update.Message is { } message
-            ? BotOnMessageReceived(botClient, message, cancellationToken)
-            : Task.CompletedTask;
-    }
-
-
-    public async Task HandlePollingErrorAsync(ITelegramBotClient botClient, Exception exception,
-        CancellationToken cancellationToken)
-    {
-        string errorMessage = exception switch
-        {
-            ApiRequestException apiRequestException =>
-                $"Telegram API Error:\n[{apiRequestException.ErrorCode}]\n{apiRequestException.Message}",
-            _ => exception.ToString()
-        };
-
-        _logger.LogInformation("HandleError: {ErrorMessage}", errorMessage);
-
-        // Cooldown in case of network connection error
-        if (exception is RequestException)
-        {
-            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
-        }
     }
 
     [GeneratedRegex(@"https?://[^\s<>]+", RegexOptions.IgnoreCase, "en-GB")]
     private static partial Regex UrlRegex();
-
-    #endregion
 }

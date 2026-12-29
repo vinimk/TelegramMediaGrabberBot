@@ -1,71 +1,57 @@
-﻿using CommunityToolkit.Diagnostics;
-using TelegramMediaGrabberBot.Config;
+﻿using TelegramMediaGrabberBot.Config;
 using TelegramMediaGrabberBot.DataStructures;
 using TelegramMediaGrabberBot.Scrapers.Implementations;
 
 namespace TelegramMediaGrabberBot.Scrapers;
 
-public class Scraper
+public sealed class Scraper
 {
-    private readonly BlueSkyScraper? _blueSkyScraper;
-    private readonly GenericScraper _genericScraper;
-    private readonly InstagramScraper _instagramScraper;
-    private readonly XScraper _xScraper;
+    private readonly ScraperBase _genericScraper;
+    private readonly ScraperBase _instagramScraper;
+    private readonly ScraperBase _xScraper;
+    private readonly ScraperBase? _blueSkyScraper;
 
     public Scraper(IHttpClientFactory httpClientFactory, AppSettings appSettings)
     {
-        Guard.IsNotNull(appSettings);
-        Guard.IsNotNull(appSettings.InstagramMetadataHosts);
-        _xScraper = new XScraper(httpClientFactory);
-
-        if (appSettings.InstagramAuth != null)
-        {
-            Guard.IsNotNullOrWhiteSpace(appSettings.InstagramAuth.UserName);
-            Guard.IsNotNullOrWhiteSpace(appSettings.InstagramAuth.Password);
-            _instagramScraper = new InstagramScraper(httpClientFactory, appSettings.InstagramMetadataHosts,
-                appSettings.InstagramAuth.UserName, appSettings.InstagramAuth.Password);
-        }
-        else
-        {
-            _instagramScraper = new InstagramScraper(httpClientFactory, appSettings.InstagramMetadataHosts);
-        }
-
-        if (appSettings.BlueSkyAuth != null)
-        {
-            Guard.IsNotNullOrWhiteSpace(appSettings.BlueSkyAuth.UserName);
-            Guard.IsNotNullOrWhiteSpace(appSettings.BlueSkyAuth.Password);
-            _blueSkyScraper = new BlueSkyScraper(httpClientFactory, appSettings.BlueSkyAuth.UserName,
-                appSettings.BlueSkyAuth.Password);
-        }
+        ArgumentNullException.ThrowIfNull(appSettings);
 
         _genericScraper = new GenericScraper(httpClientFactory);
+        _xScraper = new XScraper(httpClientFactory);
+        _instagramScraper = new InstagramScraper(
+            httpClientFactory,
+            appSettings.InstagramMetadataHosts ?? []);
+
+        _blueSkyScraper = appSettings.BlueSkyAuth is { } blueSkyAuth
+            ? new BlueSkyScraper(httpClientFactory, blueSkyAuth.UserName, blueSkyAuth.Password)
+            : null;
     }
 
     public Task<ScrapedData?> GetScrapedDataFromUrlAsync(Uri uri, bool forceDownload = false)
     {
-        ScraperBase scraper = forceDownload ? _genericScraper : GetScraperForHost(uri.Host);
+        ScraperBase scraper = forceDownload ? _genericScraper : FindScraper(uri.Host);
         return scraper.ExtractContentAsync(uri, forceDownload);
     }
 
-    private ScraperBase GetScraperForHost(string host)
+    private ScraperBase FindScraper(string host)
     {
-        if (host.StartsWith("www.", StringComparison.OrdinalIgnoreCase))
-        {
-            host = host[4..];
-        }
+        string normalizedHost = host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
+            ? host[4..]
+            : host;
 
-        return host switch
-        {
-            _ when IsHostOrSubdomain(host, "x.com") ||
-                   IsHostOrSubdomain(host, "twitter.com") => _xScraper,
-            _ when IsHostOrSubdomain(host, "bsky.app") && _blueSkyScraper is not null => _blueSkyScraper,
-            _ when IsHostOrSubdomain(host, "instagram.com") ||
-                   IsHostOrSubdomain(host, "ddinstagram.com") => _instagramScraper,
-            _ => _genericScraper
-        };
+        return IsHostOrSubdomain(normalizedHost, "x.com") ||
+            IsHostOrSubdomain(normalizedHost, "twitter.com")
+            ? _xScraper
+            : _blueSkyScraper is not null && IsHostOrSubdomain(normalizedHost, "bsky.app")
+            ? _blueSkyScraper
+            : IsHostOrSubdomain(normalizedHost, "instagram.com") ||
+            IsHostOrSubdomain(normalizedHost, "ddinstagram.com")
+            ? _instagramScraper
+            : _genericScraper;
     }
 
-    private static bool IsHostOrSubdomain(string host, string domain) =>
-        host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
+    private static bool IsHostOrSubdomain(string host, string domain)
+    {
+        return host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
         host.EndsWith($".{domain}", StringComparison.OrdinalIgnoreCase);
+    }
 }
