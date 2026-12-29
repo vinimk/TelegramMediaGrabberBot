@@ -38,10 +38,11 @@ WORKDIR "/src/."
 FROM build AS publish
 ARG BUILD_CONFIGURATION=Release
 ARG TARGETARCH
-RUN case "$TARGETARCH" in \
-        amd64) RID=linux-musl-x64 ;; \
-        arm64) RID=linux-musl-arm64 ;; \
-        *) echo "Unsupported Docker target architecture: $TARGETARCH" >&2; exit 1 ;; \
+RUN ARCH="${TARGETARCH:-$(uname -m)}" && \
+    case "$ARCH" in \
+        amd64|x86_64) RID=linux-musl-x64 ;; \
+        arm64|aarch64) RID=linux-musl-arm64 ;; \
+        *) echo "Unsupported Docker target architecture: $ARCH" >&2; exit 1 ;; \
     esac && \
     dotnet publish "TelegramMediaGrabberBot.csproj" -c "$BUILD_CONFIGURATION" -r "$RID" -o /app/publish -p:PublishAot=true -p:UseAppHost=true
 
