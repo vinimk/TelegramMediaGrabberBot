@@ -182,7 +182,7 @@ public static class YtDownloader
 
                 try
                 {
-                    TagLib.File tfile = TagLib.File.Create(fileName, $"video/{fi.Extension.Replace(".", string.Empty)}",
+                    using TagLib.File tfile = TagLib.File.Create(fileName, $"video/{fi.Extension.Replace(".", string.Empty)}",
                         ReadStyle.Average);
                     string? description, author;
                     if (tfile.TagTypes == TagTypes.Matroska)

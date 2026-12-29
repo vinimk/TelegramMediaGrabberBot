@@ -28,6 +28,7 @@ public class ClearTempBackgroundService : BackgroundService
         {
             try
             {
+                _ = Directory.CreateDirectory("tmp");
                 DirectoryInfo temporaryDirectory = new("tmp");
                 FileInfo[] files = temporaryDirectory.EnumerateFiles("*", SearchOption.AllDirectories).ToArray();
                 _logger.LogInformation("Found {FileCount} temporary files", files.Length);
