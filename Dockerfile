@@ -15,9 +15,11 @@ RUN apk add --no-cache \
         tzdata
 
 RUN python3 -m venv /opt/yt-dlp && \
-    /opt/yt-dlp/bin/pip install --no-cache-dir "yt-dlp[default,curl-cffi]" && \
-    ln -s /opt/yt-dlp/bin/yt-dlp /usr/local/bin/yt-dlp
+    /opt/yt-dlp/bin/pip install --no-cache-dir "yt-dlp[default,curl-cffi]" gallery-dl && \
+    ln -s /opt/yt-dlp/bin/yt-dlp /usr/local/bin/yt-dlp && \
+    ln -s /opt/yt-dlp/bin/gallery-dl /usr/local/bin/gallery-dl
 
+ENV INSTAGRAM_COOKIE_FILE=/app/data/instagram-cookies.txt
 WORKDIR /app
 
 FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS build
@@ -43,14 +45,17 @@ RUN case "$TARGETARCH" in \
     esac && \
     dotnet publish "TelegramMediaGrabberBot.csproj" -c "$BUILD_CONFIGURATION" -r "$RID" -o /app/publish -p:PublishAot=true -p:UseAppHost=true
 
-FROM base AS local
-WORKDIR /src
-ENV DOTNET_USE_POLLING_FILE_WATCHER=1
-COPY --from=build /usr/share/dotnet /usr/share/dotnet
-COPY --from=build /src /src
-ENTRYPOINT ["/usr/share/dotnet/dotnet", "watch", "run", "--project", "/src/TelegramMediaGrabberBot.csproj"]
-
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish/TelegramMediaGrabberBot /app/publish/appsettings.json ./
 ENTRYPOINT ["./TelegramMediaGrabberBot"]
+
+FROM base AS local
+WORKDIR /src
+ENV DOTNET_USE_POLLING_FILE_WATCHER=1 \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_NOLOGO=1 \
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+COPY --from=build /usr/share/dotnet /usr/share/dotnet
+COPY --from=build /src /src
+ENTRYPOINT ["/usr/share/dotnet/dotnet", "watch", "run", "--project", "/src/TelegramMediaGrabberBot.csproj"]

@@ -7,5 +7,4 @@ public record AppSettings
     public List<string>? InstagramMetadataHosts { get; set; }
     public int? HoursBetweenBackgroundTask { get; set; }
     public BlueSkyAuth? BlueSkyAuth { get; set; }
-    public InstagramAuth? InstagramAuth { get; set; }
 }

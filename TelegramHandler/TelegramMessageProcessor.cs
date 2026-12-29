@@ -35,11 +35,12 @@ public static class TelegramMessageProcessor
             bool isSpoiler = message.Entities?.Any(entity =>
                 entity.Type == MessageEntityType.Spoiler) == true;
 
-            switch (scrapedData.Type)
+            switch (scrapedData.Content)
             {
-                case ScrapedDataType.Media:
+                case MediaContent mediaContent:
                     await SendMediaAsync(
                         scrapedData,
+                        mediaContent,
                         uri,
                         isSpoiler,
                         message,
@@ -52,12 +53,13 @@ public static class TelegramMessageProcessor
                         albumMedia);
                     break;
 
-                case ScrapedDataType.Text:
+                case TextContent:
                     await SendTextAsync(scrapedData, isSpoiler, message, threadId, botClient, cancellationToken);
                     break;
             }
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (
+            exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogError(exception,
                 "Failed to process {Message} in chat {ChatName} (thread {ThreadId})",
@@ -89,44 +91,53 @@ public static class TelegramMessageProcessor
             cancellationToken: cancellationToken);
     }
 
-    private static async Task SendMediaAsync(ScrapedData data, Uri sourceUri, bool isSpoiler, Message message,
-        int? threadId, Scraper scraper, ITelegramBotClient botClient,
+    private static async Task SendMediaAsync(ScrapedData data, MediaContent mediaContent, Uri sourceUri,
+        bool isSpoiler, Message message, int? threadId, Scraper scraper, ITelegramBotClient botClient,
         ILogger<TelegramUpdateHandler> logger, CancellationToken cancellationToken, bool forceDownload,
         List<IAlbumInputMedia> albumMedia)
     {
-        if (data.Medias.Count == 0)
+        if (mediaContent.Items.Count == 0)
         {
             throw new InvalidOperationException("The scraper returned media data without media items.");
         }
 
         try
         {
-            await AddMediaToAlbumAsync(data, isSpoiler, message, threadId, botClient, albumMedia, cancellationToken);
+            await AddMediaToAlbumAsync(
+                data,
+                mediaContent,
+                isSpoiler,
+                message,
+                threadId,
+                botClient,
+                albumMedia,
+                cancellationToken);
             _ = await botClient.SendMediaGroup(
                 message.Chat,
                 messageThreadId: threadId,
                 media: albumMedia,
                 cancellationToken: cancellationToken);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (
+            exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogInformation(exception,
                 "Telegram could not download media for {SourceUrl}; retrying with direct downloads",
                 sourceUri);
 
             albumMedia.Clear();
-            await AddDownloadedMediaToAlbumAsync(data, isSpoiler, cancellationToken, albumMedia);
 
             try
             {
+                await AddDownloadedMediaToAlbumAsync(data, mediaContent, isSpoiler, cancellationToken, albumMedia);
                 _ = await botClient.SendMediaGroup(
                     message.Chat,
                     messageThreadId: threadId,
                     media: albumMedia,
                     cancellationToken: cancellationToken);
-                return;
             }
-            catch (Exception retryException) when (!cancellationToken.IsCancellationRequested)
+            catch (Exception retryException) when (
+                retryException is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 logger.LogInformation(retryException,
                     "Direct media upload failed for {SourceUrl}; trying force-download extraction",
@@ -147,13 +158,13 @@ public static class TelegramMessageProcessor
         }
     }
 
-    private static async Task AddMediaToAlbumAsync(ScrapedData data, bool isSpoiler, Message message,
-        int? threadId, ITelegramBotClient botClient, List<IAlbumInputMedia> albumMedia,
-        CancellationToken cancellationToken)
+    private static async Task AddMediaToAlbumAsync(ScrapedData data, MediaContent mediaContent,
+        bool isSpoiler, Message message, int? threadId, ITelegramBotClient botClient,
+        List<IAlbumInputMedia> albumMedia, CancellationToken cancellationToken)
     {
-        for (int index = 0; index < data.Medias.Count; index++)
+        for (int index = 0; index < mediaContent.Items.Count; index++)
         {
-            Media media = data.Medias[index];
+            Media media = mediaContent.Items[index];
             ChatAction chatAction = media.Type == MediaType.Video
                 ? ChatAction.UploadVideo
                 : ChatAction.UploadPhoto;
@@ -197,12 +208,12 @@ public static class TelegramMessageProcessor
             };
     }
 
-    private static async Task AddDownloadedMediaToAlbumAsync(ScrapedData data, bool isSpoiler,
-        CancellationToken cancellationToken, List<IAlbumInputMedia> albumMedia)
+    private static async Task AddDownloadedMediaToAlbumAsync(ScrapedData data, MediaContent mediaContent,
+        bool isSpoiler, CancellationToken cancellationToken, List<IAlbumInputMedia> albumMedia)
     {
-        for (int index = 0; index < data.Medias.Count; index++)
+        for (int index = 0; index < mediaContent.Items.Count; index++)
         {
-            Media media = data.Medias[index];
+            Media media = mediaContent.Items[index];
             if (media.Uri is not { } mediaUri)
             {
                 throw new InvalidOperationException("Cannot retry a media upload without a source URI.");

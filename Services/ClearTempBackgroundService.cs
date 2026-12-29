@@ -28,7 +28,8 @@ public class ClearTempBackgroundService : BackgroundService
         {
             try
             {
-                FileInfo[] files = new DirectoryInfo("tmp").EnumerateFiles().ToArray();
+                DirectoryInfo temporaryDirectory = new("tmp");
+                FileInfo[] files = temporaryDirectory.EnumerateFiles("*", SearchOption.AllDirectories).ToArray();
                 _logger.LogInformation("Found {FileCount} temporary files", files.Length);
                 DateTime cutoff = DateTime.UtcNow.AddMinutes(-5);
                 foreach (FileInfo file in files)
@@ -44,6 +45,22 @@ public class ClearTempBackgroundService : BackgroundService
                     catch (Exception ex)
                     {
                         _logger.LogError(ex, "Failed to delete {file}", file.FullName);
+                    }
+                }
+
+                foreach (DirectoryInfo directory in temporaryDirectory.EnumerateDirectories("*", SearchOption.AllDirectories)
+                             .OrderByDescending(directory => directory.FullName.Length))
+                {
+                    try
+                    {
+                        if (!directory.EnumerateFileSystemInfos().Any())
+                        {
+                            directory.Delete();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Failed to delete {directory}", directory.FullName);
                     }
                 }
             }

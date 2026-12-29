@@ -10,17 +10,12 @@ namespace TelegramMediaGrabberBot.Scrapers.Implementations;
 public class InstagramScraper : ScraperBase
 {
     private readonly List<string> _metadataHosts;
-    private readonly string? _password;
-    private readonly string? _userName;
 
-    public InstagramScraper(IHttpClientFactory httpClientFactory, List<string> metadataHosts,
-        string? userName = null, string? password = null)
+    public InstagramScraper(IHttpClientFactory httpClientFactory, List<string> metadataHosts)
         : base(httpClientFactory)
     {
         Guard.IsNotNull(metadataHosts);
         _metadataHosts = metadataHosts;
-        _userName = userName;
-        _password = password;
     }
 
     public override async Task<ScrapedData?> ExtractContentAsync(Uri instagramUrl, bool forceDownload = false)
@@ -42,10 +37,14 @@ public class InstagramScraper : ScraperBase
             }
         }
 
-        MediaDetails? video = await YtDownloader.DownloadVideoFromUrlAsync(instagramUrl.AbsoluteUri,
-            username: _userName, password: _password);
+        MediaDetails? video = await YtDownloader.DownloadVideoFromUrlAsync(instagramUrl.AbsoluteUri);
         return video is not null
-            ? new ScrapedData { Type = ScrapedDataType.Media, Uri = instagramUrl, Medias = [video] }
+            ? new ScrapedData
+            {
+                Uri = instagramUrl,
+                Content = new MediaContent([video], video.Content),
+                Author = video.Author
+            }
             : null;
     }
 
@@ -84,21 +83,22 @@ public class InstagramScraper : ScraperBase
                 {
                     Uri = instagramUrl
                 };
-
+                List<Media> medias = [];
+                string? content = null;
 
                 HtmlNode? contentNode = metaNodes
                     .Where(x => x.GetAttributeValue("property", string.Empty) == "og:description")
                     .FirstOrDefault();
 
-                if (contentNode != null)
+                if (contentNode is not null)
                 {
-                    scraped.Content = HttpUtility.HtmlDecode(contentNode.GetAttributeValue("content", ""));
+                    content = HttpUtility.HtmlDecode(contentNode.GetAttributeValue("content", ""));
                 }
 
                 HtmlNode? authorNode = metaNodes.Where(x => x.GetAttributeValue("name", string.Empty) == "twitter:title")
                     .FirstOrDefault();
 
-                if (authorNode != null)
+                if (authorNode is not null)
                 {
                     scraped.Author = HttpUtility.HtmlDecode(authorNode.GetAttributeValue("content", ""));
                 }
@@ -107,16 +107,15 @@ public class InstagramScraper : ScraperBase
                     .Where(x => x.GetAttributeValue("property", string.Empty) is "og:video" or "og:video:url")
                     .FirstOrDefault();
 
-                if (videoNode != null)
+                if (videoNode is not null)
                 {
                     string videoUrl = videoNode.GetAttributeValue("content", "");
-                    scraped.Type = ScrapedDataType.Media;
-                    if (!videoUrl.StartsWith("https://"))
+                    if (!videoUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                     {
                         videoUrl = $"https://{hostUrl}{videoUrl}";
                     }
 
-                    scraped.Medias.Add(new Media { Type = MediaType.Video, Uri = new Uri(videoUrl) });
+                    medias.Add(new Media { Type = MediaType.Video, Uri = new Uri(videoUrl) });
                 }
                 else
                 {
@@ -124,20 +123,20 @@ public class InstagramScraper : ScraperBase
                         .Where(x => x.GetAttributeValue("property", string.Empty) is "og:image" or "og:image:url")
                         .FirstOrDefault();
 
-                    if (imageNode != null)
+                    if (imageNode is not null)
                     {
                         string imageUrl = imageNode.GetAttributeValue("content", "");
-                        scraped.Type = ScrapedDataType.Media;
-                        if (!imageUrl.StartsWith("https://"))
+                        if (!imageUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                         {
                             imageUrl = $"https://{hostUrl}{imageUrl}";
                         }
 
-                        scraped.Medias.Add(new Media { Type = MediaType.Image, Uri = new Uri(imageUrl) });
+                        medias.Add(new Media { Type = MediaType.Image, Uri = new Uri(imageUrl) });
                     }
                 }
 
 
+                scraped.Content = new MediaContent(medias, content);
                 return scraped;
             }
         }

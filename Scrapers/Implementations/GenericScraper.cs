@@ -1,4 +1,4 @@
-﻿using TelegramMediaGrabberBot.DataStructures;
+using TelegramMediaGrabberBot.DataStructures;
 using TelegramMediaGrabberBot.DataStructures.Medias;
 using TelegramMediaGrabberBot.Utils;
 
@@ -14,10 +14,8 @@ public class GenericScraper(IHttpClientFactory httpClientFactory) : ScraperBase(
             ScrapedData scraped = new()
             {
                 Uri = uri,
-                Medias = [media],
-                Content = media.Content,
-                Author = media.Author,
-                Type = ScrapedDataType.Media
+                Content = new MediaContent([media], media.Content),
+                Author = media.Author
             };
             return scraped;
         }

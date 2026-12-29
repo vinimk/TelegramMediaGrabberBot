@@ -8,7 +8,6 @@
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <DockerfileContext>.</DockerfileContext>
     <EnforceCodeStyleInBuild>True</EnforceCodeStyleInBuild>
-    <LangVersion>preview</LangVersion>
     <NeutralLanguage>en-US</NeutralLanguage>
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>

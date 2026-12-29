@@ -4,19 +4,26 @@ using TelegramMediaGrabberBot.DataStructures.Medias;
 
 namespace TelegramMediaGrabberBot.DataStructures;
 
-public class ScrapedData : IDisposable
+public union ScrapedContent(TextContent, MediaContent);
+
+public sealed record TextContent(string? Text);
+
+public sealed record MediaContent(List<Media> Items, string? Text = null);
+
+public sealed class ScrapedData : IDisposable
 {
-    public string? Content { get; set; }
-    public List<Media> Medias { get; set; } = [];
+    public ScrapedContent Content { get; set; } = new TextContent(null);
     public string? Author { get; set; }
     public Uri? Uri { get; set; }
-    public ScrapedDataType Type { get; set; }
 
     public void Dispose()
     {
-        foreach (Media media in Medias)
+        if (Content is MediaContent mediaContent)
         {
-            media.Dispose();
+            foreach (Media media in mediaContent.Items)
+            {
+                media.Dispose();
+            }
         }
     }
 
@@ -33,9 +40,14 @@ public class ScrapedData : IDisposable
             _ = sb.Append("<b>").Append(HttpUtility.HtmlEncode(Author.Trim())).Append("</b>:\n");
         }
 
-        if (!string.IsNullOrWhiteSpace(Content))
+        string? text = Content switch
         {
-            _ = sb.Append(HttpUtility.HtmlEncode(Content.Trim())).Append('\n');
+            TextContent textContent => textContent.Text,
+            MediaContent mediaContent => mediaContent.Text
+        };
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            _ = sb.Append(HttpUtility.HtmlEncode(text.Trim())).Append('\n');
         }
 
         if (Uri is not null)
@@ -57,10 +69,9 @@ public class ScrapedData : IDisposable
             : formattedText;
     }
 
-    public bool IsValid() => Type switch
+    public bool IsValid() => Content switch
     {
-        ScrapedDataType.Media => Medias.Count > 0,
-        ScrapedDataType.Text => !string.IsNullOrWhiteSpace(Content),
-        _ => false
+        TextContent textContent => !string.IsNullOrWhiteSpace(textContent.Text),
+        MediaContent mediaContent => mediaContent.Items.Count > 0
     };
 }

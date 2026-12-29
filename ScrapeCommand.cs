@@ -1,10 +1,8 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using TelegramMediaGrabberBot.Config;
 using TelegramMediaGrabberBot.DataStructures;
 using TelegramMediaGrabberBot.DataStructures.Medias;
@@ -53,11 +51,15 @@ internal static class ScrapeCommand
                 return 1;
             }
 
-            List<ScrapeCommandMedia> mediaResults = [];
-            foreach (Media media in data.Medias)
+            List<Media> medias = data.Content switch
             {
-                (long downloadedBytes, bool hasVideoStream) = await DownloadAndValidateMediaAsync(
-                    media, uri, appSettings.InstagramAuth?.UserName, appSettings.InstagramAuth?.Password);
+                MediaContent mediaContent => mediaContent.Items,
+                TextContent => []
+            };
+            List<ScrapeCommandMedia> mediaResults = [with(capacity: medias.Count)];
+            foreach (Media media in medias)
+            {
+                (long downloadedBytes, bool hasVideoStream) = await DownloadAndValidateMediaAsync(media, uri);
                 mediaResults.Add(new ScrapeCommandMedia(
                     media.Type?.ToString(),
                     downloadedBytes,
@@ -66,13 +68,22 @@ internal static class ScrapeCommand
 
             bool mediaValidationSucceeded = mediaResults.All(item =>
                 item.DownloadedBytes > 0 && item.HasVideoStream);
-            bool hasRequiredMedia = data.Type != ScrapedDataType.Media || mediaResults.Count > 0;
+            string? content = data.Content switch
+            {
+                TextContent textContent => textContent.Text,
+                MediaContent mediaContent => mediaContent.Text
+            };
+            string type = data.Content switch
+            {
+                MediaContent => "Media",
+                TextContent => "Text"
+            };
             ScrapeCommandResult result = new(
                 uri.AbsoluteUri,
-                data.IsValid() && mediaValidationSucceeded && hasRequiredMedia,
-                data.Type.ToString(),
+                data.IsValid() && mediaValidationSucceeded,
+                type,
                 data.Author,
-                data.Content,
+                content,
                 data.GetTelegramFormattedText(isCaption: true),
                 mediaResults.ToArray());
 
@@ -86,10 +97,13 @@ internal static class ScrapeCommand
         }
     }
 
-    private static HttpClient CreateMediaHttpClient() => new() { Timeout = TimeSpan.FromMinutes(2) };
+    private static HttpClient CreateMediaHttpClient()
+    {
+        return new() { Timeout = TimeSpan.FromMinutes(2) };
+    }
 
     private static async Task<(long DownloadedBytes, bool HasVideoStream)> DownloadAndValidateMediaAsync(
-        Media media, Uri sourceUrl, string? instagramUserName, string? instagramPassword)
+        Media media, Uri sourceUrl)
     {
         string filePath = Path.Combine(Path.GetTempPath(), $"scraper-media-{Guid.NewGuid():N}");
         try
@@ -115,7 +129,7 @@ internal static class ScrapeCommand
                         request.Headers.Accept.ParseAdd("*/*");
                         using HttpResponseMessage response = await MediaHttpClient.SendAsync(request,
                             HttpCompletionOption.ResponseHeadersRead);
-                        response.EnsureSuccessStatusCode();
+                        _ = response.EnsureSuccessStatusCode();
                         if (response.Content.Headers.ContentLength > MaximumMediaSize)
                         {
                             throw new InvalidOperationException("Extracted media exceeds the 50 MB Telegram bot limit.");
@@ -128,8 +142,7 @@ internal static class ScrapeCommand
                         HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized)
                     {
                         using MediaDetails? downloadedMedia = await YtDownloader.DownloadVideoFromUrlAsync(
-                            sourceUrl.AbsoluteUri, forceDownload: true, username: instagramUserName,
-                            password: instagramPassword);
+                            sourceUrl.AbsoluteUri, forceDownload: true);
                         if (downloadedMedia?.Stream is null)
                         {
                             throw new InvalidOperationException(
@@ -187,7 +200,8 @@ internal static class ScrapeCommand
                 .Any(streamType => streamType == "video");
             if (!hasVideoStream)
             {
-                throw new InvalidOperationException("Downloaded media does not contain a decodable image or video stream.");
+                throw new InvalidOperationException(
+                    "Downloaded media does not contain a decodable image or video stream.");
             }
 
             return (downloadedBytes, hasVideoStream);
@@ -215,7 +229,7 @@ internal static class ScrapeCommand
         }
     }
 
-    }
+}
 
 internal sealed record ScrapeCommandResult(
     string SourceUrl,

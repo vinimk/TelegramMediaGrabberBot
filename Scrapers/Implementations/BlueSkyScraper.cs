@@ -1,9 +1,9 @@
-using System.Text;
-using System.Text.Json;
 using CarpaNet;
 using CarpaNet.Cbor;
 using CarpaNet.Json;
 using CommunityToolkit.Diagnostics;
+using System.Text;
+using System.Text.Json;
 using TelegramMediaGrabberBot.DataStructures;
 using TelegramMediaGrabberBot.DataStructures.Medias;
 using TelegramMediaGrabberBot.Utils;
@@ -56,10 +56,11 @@ public class BlueSkyScraper : ScraperBase
         AppBsky.Feed.DefsPostView post = thread.Post;
         ScrapedData scrapedData = new()
         {
-            Type = ScrapedDataType.Text,
             Author = post.Author.DisplayName,
             Uri = postUrl
         };
+        List<Media> medias = [];
+        bool hasMediaEmbed = false;
 
         JsonElement postRecord = post.Record;
         string? postText = postRecord.ValueKind == JsonValueKind.Object &&
@@ -103,11 +104,9 @@ public class BlueSkyScraper : ScraperBase
             postText = Encoding.UTF8.GetString(textBytes);
         }
 
-        scrapedData.Content = postText;
-
         if (post.Embed is AppBsky.Embed.ImagesView images)
         {
-            scrapedData.Type = ScrapedDataType.Media;
+            hasMediaEmbed = true;
             foreach (AppBsky.Embed.ImagesViewImage image in images.Images)
             {
                 Media media = new()
@@ -115,12 +114,12 @@ public class BlueSkyScraper : ScraperBase
                     Type = MediaType.Image,
                     Uri = new Uri(image.Fullsize)
                 };
-                scrapedData.Medias.Add(media);
+                medias.Add(media);
             }
         }
         else if (post.Embed is AppBsky.Embed.VideoView video)
         {
-            scrapedData.Type = ScrapedDataType.Media;
+            hasMediaEmbed = true;
             MediaDetails? mediaDetails = await YtDownloader.DownloadVideoFromUrlAsync(video.Playlist, true);
             if (mediaDetails != null)
             {
@@ -129,12 +128,12 @@ public class BlueSkyScraper : ScraperBase
                     Type = MediaType.Video,
                     Stream = mediaDetails.Stream
                 };
-                scrapedData.Medias.Add(media);
+                medias.Add(media);
             }
         }
         else if (post.Embed is AppBsky.Embed.RecordWithMediaView record)
         {
-            scrapedData.Type = ScrapedDataType.Media;
+            hasMediaEmbed = true;
             if (record.Media is AppBsky.Embed.ImagesView embedImages)
             {
                 foreach (AppBsky.Embed.ImagesViewImage image in embedImages.Images)
@@ -144,7 +143,7 @@ public class BlueSkyScraper : ScraperBase
                         Type = MediaType.Image,
                         Uri = new Uri(image.Fullsize)
                     };
-                    scrapedData.Medias.Add(media);
+                    medias.Add(media);
                 }
             }
             else if (record.Media is AppBsky.Embed.VideoView embedVideo)
@@ -157,11 +156,14 @@ public class BlueSkyScraper : ScraperBase
                         Type = MediaType.Video,
                         Stream = mediaDetails.Stream
                     };
-                    scrapedData.Medias.Add(media);
+                    medias.Add(media);
                 }
             }
         }
 
+        scrapedData.Content = hasMediaEmbed
+            ? new MediaContent(medias, postText)
+            : new TextContent(postText);
         return scrapedData;
     }
 

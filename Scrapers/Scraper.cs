@@ -21,9 +21,7 @@ public sealed class Scraper
             httpClientFactory,
             appSettings.InstagramMetadataHosts ?? []);
 
-        _blueSkyScraper = appSettings.BlueSkyAuth is { } blueSkyAuth
-            ? new BlueSkyScraper(httpClientFactory, blueSkyAuth.UserName, blueSkyAuth.Password)
-            : null;
+        _blueSkyScraper = CreateBlueSkyScraper(httpClientFactory, appSettings.BlueSkyAuth);
     }
 
     public Task<ScrapedData?> GetScrapedDataFromUrlAsync(Uri uri, bool forceDownload = false)
@@ -38,20 +36,44 @@ public sealed class Scraper
             ? host[4..]
             : host;
 
-        return IsHostOrSubdomain(normalizedHost, "x.com") ||
-            IsHostOrSubdomain(normalizedHost, "twitter.com")
-            ? _xScraper
-            : _blueSkyScraper is not null && IsHostOrSubdomain(normalizedHost, "bsky.app")
-            ? _blueSkyScraper
-            : IsHostOrSubdomain(normalizedHost, "instagram.com") ||
-            IsHostOrSubdomain(normalizedHost, "ddinstagram.com")
-            ? _instagramScraper
-            : _genericScraper;
+        if (IsHostOrSubdomain(normalizedHost, "x.com") ||
+            IsHostOrSubdomain(normalizedHost, "twitter.com"))
+        {
+            return _xScraper;
+        }
+
+        if (_blueSkyScraper is not null && IsHostOrSubdomain(normalizedHost, "bsky.app"))
+        {
+            return _blueSkyScraper;
+        }
+
+        if (IsHostOrSubdomain(normalizedHost, "instagram.com") ||
+            IsHostOrSubdomain(normalizedHost, "ddinstagram.com"))
+        {
+            return _instagramScraper;
+        }
+
+        return _genericScraper;
     }
 
-    private static bool IsHostOrSubdomain(string host, string domain)
+    private static BlueSkyScraper? CreateBlueSkyScraper(
+        IHttpClientFactory httpClientFactory,
+        BlueSkyAuth? authentication)
     {
-        return host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
-        host.EndsWith($".{domain}", StringComparison.OrdinalIgnoreCase);
+        if (authentication is null)
+        {
+            return null;
+        }
+
+        if (authentication.UserName is not { } userName || authentication.Password is not { } password)
+        {
+            throw new InvalidOperationException("Both Bluesky username and password must be configured together.");
+        }
+
+        return new BlueSkyScraper(httpClientFactory, userName, password);
     }
+
+    private static bool IsHostOrSubdomain(string host, string domain) =>
+        host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
+        host.EndsWith($".{domain}", StringComparison.OrdinalIgnoreCase);
 }

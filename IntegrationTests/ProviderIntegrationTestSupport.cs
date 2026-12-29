@@ -8,7 +8,7 @@ internal static class ProviderIntegrationTestSupport
     public static TheoryData<string, string> GetConfiguredFixtures(params (string Provider, string Variable)[] configuredProviders)
     {
         (string _, Dictionary<string, string> fixtures) = ReadFixtureFile();
-        TheoryData<string, string> data = new();
+        TheoryData<string, string> data = [];
 
         foreach ((string provider, string variable) in configuredProviders)
         {
@@ -30,10 +30,13 @@ internal static class ProviderIntegrationTestSupport
     public static (string EnvFilePath, Uri Uri) GetFixture(string provider, string fixtureVariable)
     {
         (string envFilePath, Dictionary<string, string> fixtures) = ReadFixtureFile();
-        if (!fixtures.TryGetValue(fixtureVariable, out string? fixtureValue) || string.IsNullOrWhiteSpace(fixtureValue))
+        if (!fixtures.TryGetValue(fixtureVariable, out string? fixtureValue) ||
+            string.IsNullOrWhiteSpace(fixtureValue))
         {
-            throw new InvalidOperationException($"Set {fixtureVariable} to a public {provider} media-post URL in provider-urls.env.");
+            throw new InvalidOperationException(
+                $"Set {fixtureVariable} to a public {provider} media-post URL in provider-urls.env.");
         }
+
         if (!Uri.TryCreate(fixtureValue, UriKind.Absolute, out Uri? uri) ||
             uri.Scheme is not ("http" or "https"))
         {
@@ -90,8 +93,10 @@ internal static class ProviderIntegrationTestSupport
 
     public static async Task<ScrapeResult> RunScraperAsync(Uri uri, string envFilePath)
     {
+        bool useLocalSdkImage = string.Equals(Environment.GetEnvironmentVariable("SCRAPER_DOCKER_LOCAL"), "true",
+            StringComparison.OrdinalIgnoreCase);
         string image = Environment.GetEnvironmentVariable("SCRAPER_DOCKER_IMAGE")
-            ?? "telegram-media-grabber-test:local";
+            ?? (useLocalSdkImage ? "telegram-media-grabber:local" : "telegram-media-grabber-test:local");
         ProcessStartInfo startInfo = new()
         {
             FileName = "docker",
@@ -103,7 +108,27 @@ internal static class ProviderIntegrationTestSupport
         startInfo.ArgumentList.Add("--rm");
         startInfo.ArgumentList.Add("--env-file");
         startInfo.ArgumentList.Add(envFilePath);
-        startInfo.ArgumentList.Add(image);
+        startInfo.ArgumentList.Add("--volume");
+        startInfo.ArgumentList.Add(
+            $"{Environment.GetEnvironmentVariable("SCRAPER_DOCKER_DATA_VOLUME") ?? "telegram-media-grabber-test-data"}:/app/data");
+        if (useLocalSdkImage)
+        {
+            startInfo.ArgumentList.Add("--entrypoint");
+            startInfo.ArgumentList.Add("/usr/share/dotnet/dotnet");
+            startInfo.ArgumentList.Add(image);
+            startInfo.ArgumentList.Add("run");
+            startInfo.ArgumentList.Add("--project");
+            startInfo.ArgumentList.Add("/src/TelegramMediaGrabberBot.csproj");
+            startInfo.ArgumentList.Add("--no-launch-profile");
+            startInfo.ArgumentList.Add("--verbosity");
+            startInfo.ArgumentList.Add("quiet");
+            startInfo.ArgumentList.Add("--");
+        }
+        else
+        {
+            startInfo.ArgumentList.Add(image);
+        }
+
         startInfo.ArgumentList.Add("--scrape");
         startInfo.ArgumentList.Add(uri.AbsoluteUri);
 
@@ -129,8 +154,10 @@ internal static class ProviderIntegrationTestSupport
             throw new InvalidOperationException($"Docker scraper exited with code {process.ExitCode}: {error}");
         }
 
-        return JsonSerializer.Deserialize<ScrapeResult>(output, new JsonSerializerOptions(JsonSerializerDefaults.Web))
-            ?? throw new InvalidOperationException("The Docker scraper returned no structured JSON result.");
+        return JsonSerializer.Deserialize<ScrapeResult>(
+                   output,
+                   new JsonSerializerOptions(JsonSerializerDefaults.Web))
+               ?? throw new InvalidOperationException("The Docker scraper returned no structured JSON result.");
     }
 
     private static (string Path, Dictionary<string, string> Values) ReadFixtureFile()
@@ -158,7 +185,7 @@ internal static class ProviderIntegrationTestSupport
         }
 
         envFilePath = Path.GetFullPath(envFilePath);
-        Dictionary<string, string> values = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> values = [with(StringComparer.OrdinalIgnoreCase)];
         foreach (string line in File.ReadLines(envFilePath))
         {
             string trimmedLine = line.Trim();

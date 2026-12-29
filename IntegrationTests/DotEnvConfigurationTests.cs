@@ -12,20 +12,16 @@ public class DotEnvConfigurationTests
         {
             ["TELEGRAM_BOT_TOKEN"] = Environment.GetEnvironmentVariable("TELEGRAM_BOT_TOKEN"),
             ["BLUESKY_USERNAME"] = Environment.GetEnvironmentVariable("BLUESKY_USERNAME"),
-            ["BLUESKY_PASSWORD"] = Environment.GetEnvironmentVariable("BLUESKY_PASSWORD"),
-            ["INSTAGRAM_USERNAME"] = Environment.GetEnvironmentVariable("INSTAGRAM_USERNAME"),
-            ["INSTAGRAM_PASSWORD"] = Environment.GetEnvironmentVariable("INSTAGRAM_PASSWORD")
+            ["BLUESKY_PASSWORD"] = Environment.GetEnvironmentVariable("BLUESKY_PASSWORD")
         };
         string directory = Path.Combine(Path.GetTempPath(), $"dotenv-test-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(directory);
+        _ = Directory.CreateDirectory(directory);
         string envFile = Path.Combine(directory, ".env");
         File.WriteAllLines(envFile,
         [
             "TELEGRAM_BOT_TOKEN=test-token",
             "BLUESKY_USERNAME=test-bluesky-user",
-            "BLUESKY_PASSWORD='test=bluesky$pass'",
-            "INSTAGRAM_USERNAME=test-instagram-user",
-            "INSTAGRAM_PASSWORD=\"test\\\"instagram\\\\pass\""
+            "BLUESKY_PASSWORD='test=bluesky$pass'"
         ]);
 
         try
@@ -44,8 +40,6 @@ public class DotEnvConfigurationTests
             Assert.Equal("test-token", settings.TelegramBotConfig?.BotToken);
             Assert.Equal("test-bluesky-user", settings.BlueSkyAuth?.UserName);
             Assert.Equal("test=bluesky$pass", settings.BlueSkyAuth?.Password);
-            Assert.Equal("test-instagram-user", settings.InstagramAuth?.UserName);
-            Assert.Equal("test\"instagram\\pass", settings.InstagramAuth?.Password);
         }
         finally
         {

@@ -34,9 +34,11 @@ public static class YtDownloader
     }
 
     public static Task<MediaDetails?> DownloadVideoFromUrlAsync(string url, bool forceDownload = false,
-        bool updatedYtDl = false, string? username = null, string? password = null) =>
-        DownloadVideoFromUrlInternalAsync(url, forceDownload, updatedYtDl, username, password,
+        bool updatedYtDl = false, string? username = null, string? password = null)
+    {
+        return DownloadVideoFromUrlInternalAsync(url, forceDownload, updatedYtDl, username, password,
             semaphoreAlreadyAcquired: false);
+    }
 
     private static async Task<MediaDetails?> DownloadVideoFromUrlInternalAsync(string url, bool forceDownload,
         bool updatedYtDl, string? username, string? password, bool semaphoreAlreadyAcquired)
@@ -113,7 +115,7 @@ public static class YtDownloader
                 }
             }
 
-            Directory.CreateDirectory("tmp");
+            _ = Directory.CreateDirectory("tmp");
             string fileNamePrefix = Path.Combine("tmp", Guid.NewGuid().ToString("N"));
             string fileName = provider.UsesPlaylistOutputTemplate
                 ? $"{fileNamePrefix}-%(playlist_index)s-%(id)s.%(ext)s"

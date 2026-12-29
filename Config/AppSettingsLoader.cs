@@ -15,8 +15,6 @@ public static class AppSettingsLoader
 
         (string? blueSkyUserName, string? blueSkyPassword) = ReadCredentials(configuration,
             "BLUESKY_USERNAME", "BLUESKY_PASSWORD");
-        (string? instagramUserName, string? instagramPassword) = ReadCredentials(configuration,
-            "INSTAGRAM_USERNAME", "INSTAGRAM_PASSWORD");
 
         return new AppSettings
         {
@@ -26,10 +24,7 @@ public static class AppSettingsLoader
             HoursBetweenBackgroundTask = configuration.GetValue<int?>("HoursBetweenBackgroundTask"),
             BlueSkyAuth = blueSkyUserName is null
                 ? null
-                : new BlueSkyAuth { UserName = blueSkyUserName, Password = blueSkyPassword },
-            InstagramAuth = instagramUserName is null
-                ? null
-                : new InstagramAuth { UserName = instagramUserName, Password = instagramPassword }
+                : new BlueSkyAuth { UserName = blueSkyUserName, Password = blueSkyPassword }
         };
     }
 
@@ -42,7 +37,8 @@ public static class AppSettingsLoader
         bool hasPassword = !string.IsNullOrWhiteSpace(password);
         if (hasUserName != hasPassword)
         {
-            throw new InvalidOperationException($"Both {userNameVariable} and {passwordVariable} must be provided together.");
+            throw new InvalidOperationException(
+                $"Both {userNameVariable} and {passwordVariable} must be provided together.");
         }
 
         return hasUserName ? (userName, password) : (null, null);

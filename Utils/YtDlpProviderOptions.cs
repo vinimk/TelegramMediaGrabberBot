@@ -24,7 +24,8 @@ internal sealed record YtDlpProviderOptions(
             return Default;
         }
 
-        if (IsHostOrSubdomain(uri.Host, "instagram.com") || IsHostOrSubdomain(uri.Host, "ddinstagram.com"))
+        if (IsHostOrSubdomain(uri.Host, "instagram.com") ||
+            IsHostOrSubdomain(uri.Host, "ddinstagram.com"))
         {
             return Instagram;
         }

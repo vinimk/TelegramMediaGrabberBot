@@ -1,5 +1,4 @@
-﻿using System.Net.Http.Json;
-using TelegramMediaGrabberBot.DataStructures;
+﻿using TelegramMediaGrabberBot.DataStructures;
 using TelegramMediaGrabberBot.DataStructures.Medias;
 using TelegramMediaGrabberBot.Serialization;
 using Media = TelegramMediaGrabberBot.DataStructures.Medias.Media;
@@ -9,8 +8,10 @@ namespace TelegramMediaGrabberBot.Scrapers.Implementations;
 public class XScraper(IHttpClientFactory httpClientFactory) : ScraperBase(httpClientFactory)
 {
 
-    public override Task<ScrapedData?> ExtractContentAsync(Uri url, bool forceDownload = false) =>
-        ExtractFromFxAsync(url);
+    public override Task<ScrapedData?> ExtractContentAsync(Uri url, bool forceDownload = false)
+    {
+        return ExtractFromFxAsync(url);
+    }
 
     private async Task<ScrapedData?> ExtractFromFxAsync(Uri url)
     {
@@ -34,11 +35,10 @@ public class XScraper(IHttpClientFactory httpClientFactory) : ScraperBase(httpCl
                 response.Post != null)
             {
                 XPost post = response.Post;
+                List<Media> medias = [];
                 ScrapedData scraped = new()
                 {
-                    Uri = url,
-                    Content = post.Text,
-                    Type = ScrapedDataType.Text
+                    Uri = url
                 };
 
                 if (post.Author != null)
@@ -46,9 +46,12 @@ public class XScraper(IHttpClientFactory httpClientFactory) : ScraperBase(httpCl
                     scraped.Author = post.Author.Name;
                 }
 
-                AddMedia(post.Media?.Videos, static video => video.Url, MediaType.Video, scraped);
-                AddMedia(post.Media?.Photos, static photo => photo.Url, MediaType.Image, scraped);
+                AddMedia(post.Media?.Videos, static video => video.Url, MediaType.Video, medias);
+                AddMedia(post.Media?.Photos, static photo => photo.Url, MediaType.Image, medias);
 
+                scraped.Content = medias.Count > 0
+                    ? new MediaContent(medias, post.Text)
+                    : new TextContent(post.Text);
                 return scraped;
             }
         }
@@ -61,7 +64,7 @@ public class XScraper(IHttpClientFactory httpClientFactory) : ScraperBase(httpCl
     }
 
     private static void AddMedia<T>(IEnumerable<T>? items, Func<T, string?> getUrl, MediaType mediaType,
-        ScrapedData scraped)
+        List<Media> medias)
     {
         if (items is null)
         {
@@ -76,8 +79,7 @@ public class XScraper(IHttpClientFactory httpClientFactory) : ScraperBase(httpCl
                 continue;
             }
 
-            scraped.Medias.Add(new Media { Type = mediaType, Uri = new Uri(url) });
-            scraped.Type = ScrapedDataType.Media;
+            medias.Add(new Media { Type = mediaType, Uri = new Uri(url) });
         }
     }
 }
