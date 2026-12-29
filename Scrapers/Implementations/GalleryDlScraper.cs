@@ -3,7 +3,8 @@ using TelegramMediaGrabberBot.Utils;
 
 namespace TelegramMediaGrabberBot.Scrapers.Implementations;
 
-public class GalleryDlScraper(IHttpClientFactory httpClientFactory) : ScraperBase(httpClientFactory)
+public class GalleryDlScraper(IHttpClientFactory httpClientFactory, ILoggerFactory loggerFactory)
+    : ScraperBase(httpClientFactory, loggerFactory)
 {
     public override async Task<ScrapedData?> ExtractContentAsync(Uri uri, bool forceDownload = false)
     {

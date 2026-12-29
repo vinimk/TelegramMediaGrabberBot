@@ -32,7 +32,7 @@ public abstract class ReceiverServiceBase<TUpdateHandler>(
         };
 
         User me = await _botClient.GetMe(stoppingToken);
-        _logger.LogInformation("Start receiving updates for {BotName}", me.Username ?? "My Awesome Bot");
+        _logger.LogInformation("Started receiving Telegram updates for bot {BotName}", me.Username ?? "unknown");
 
         await _botClient.ReceiveAsync(_updateHandlers, receiverOptions, stoppingToken);
     }

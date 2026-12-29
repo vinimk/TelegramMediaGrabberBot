@@ -11,8 +11,9 @@ public class InstagramScraper : ScraperBase
 {
     private readonly List<string> _metadataHosts;
 
-    public InstagramScraper(IHttpClientFactory httpClientFactory, List<string> metadataHosts)
-        : base(httpClientFactory)
+    public InstagramScraper(IHttpClientFactory httpClientFactory, ILoggerFactory loggerFactory,
+        List<string> metadataHosts)
+        : base(httpClientFactory, loggerFactory)
     {
         Guard.IsNotNull(metadataHosts);
         _metadataHosts = metadataHosts;
@@ -24,9 +25,13 @@ public class InstagramScraper : ScraperBase
         {
             for (int hostIndex = 0; hostIndex < _metadataHosts.Count; hostIndex++)
             {
-                ScrapedData? scrapedData = await ExtractFromMetaInstagramAsync(_metadataHosts[hostIndex], instagramUrl);
+                ScrapedData? scrapedData = await ExtractFromMetaInstagramAsync(
+                    _metadataHosts[hostIndex], instagramUrl, attempt + 1);
                 if (scrapedData?.IsValid() == true)
                 {
+                    _logger.LogInformation(
+                        "Extracted Instagram content through metadata host {MetadataHost} on attempt {Attempt}",
+                        _metadataHosts[hostIndex], attempt + 1);
                     return scrapedData;
                 }
 
@@ -37,7 +42,10 @@ public class InstagramScraper : ScraperBase
             }
         }
 
-        MediaDetails? video = await YtDownloader.DownloadVideoFromUrlAsync(instagramUrl.AbsoluteUri);
+        _logger.LogInformation(
+            "Instagram metadata extraction failed across {MetadataHostCount} configured hosts; falling back to yt-dlp",
+            _metadataHosts.Count);
+        MediaDetails? video = await YtDownloader.DownloadVideoFromUrlAsync(instagramUrl.AbsoluteUri, _logger);
         return video is not null
             ? new ScrapedData
             {
@@ -49,7 +57,7 @@ public class InstagramScraper : ScraperBase
     }
 
 
-    private async Task<ScrapedData?> ExtractFromMetaInstagramAsync(string hostUrl, Uri instagramUrl)
+    private async Task<ScrapedData?> ExtractFromMetaInstagramAsync(string hostUrl, Uri instagramUrl, int attempt)
     {
         UriBuilder newUriBuilder = new(instagramUrl.AbsoluteUri)
         {
@@ -68,9 +76,13 @@ public class InstagramScraper : ScraperBase
             client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 
             using HttpResponseMessage response = await client.GetAsync(newUrl);
-
-            _logger.LogInformation("url {url}", newUrl);
-            _logger.LogInformation("response {response}", response.ToString());
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogDebug(
+                    "Instagram metadata host {MetadataHost} returned HTTP {StatusCode} on attempt {Attempt}",
+                    hostUrl, (int)response.StatusCode, attempt);
+                return null;
+            }
 
             if (response.IsSuccessStatusCode)
             {
@@ -142,7 +154,7 @@ public class InstagramScraper : ScraperBase
         }
         catch (Exception ex)
         {
-            _logger.LogInformation(ex, "Failed to extract Instagram metadata from host {Host}", hostUrl);
+            _logger.LogWarning(ex, "Instagram metadata extraction failed for host {MetadataHost}", hostUrl);
         }
 
         return null;

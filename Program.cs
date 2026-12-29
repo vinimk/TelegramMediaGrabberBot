@@ -20,12 +20,25 @@ try
 }
 catch (Exception exception)
 {
-    await Console.Error.WriteLineAsync($"Application failed: {exception}");
+    host.Services.GetRequiredService<ILoggerFactory>()
+        .CreateLogger("Application")
+        .LogCritical(exception, "The application terminated unexpectedly");
+    Environment.ExitCode = 1;
 }
 
 static IHost CreateHost(string[] args)
 {
     return Host.CreateDefaultBuilder(args)
+        .ConfigureLogging(logging =>
+        {
+            logging.ClearProviders();
+            _ = logging.AddSimpleConsole(options =>
+            {
+                options.SingleLine = true;
+                options.TimestampFormat = "yyyy-MM-dd HH:mm:ss.fff 'UTC' ";
+                options.UseUtcTimestamp = true;
+            });
+        })
         .ConfigureServices((context, services) =>
         {
             AppSettings settings = AppSettingsLoader.Load(context.Configuration);

@@ -1,6 +1,7 @@
 ﻿using CliWrap;
 using CliWrap.Buffered;
-using System.Text;
+using CommunityToolkit.Diagnostics;
+using System.Text.RegularExpressions;
 using TagLib;
 using TagLib.Matroska;
 using TelegramMediaGrabberBot.DataStructures.Medias;
@@ -12,7 +13,6 @@ namespace TelegramMediaGrabberBot.Utils;
 public static class YtDownloader
 {
     private static DateTime LastUpdateOfYtDlp;
-    private static readonly ILogger log = ApplicationLogging.CreateLogger("YtDownloader");
 
     private static readonly string[] updateArguments =
     [
@@ -33,15 +33,16 @@ public static class YtDownloader
         LastUpdateOfYtDlp = new DateTime();
     }
 
-    public static Task<MediaDetails?> DownloadVideoFromUrlAsync(string url, bool forceDownload = false,
-        bool updatedYtDl = false, string? username = null, string? password = null)
+    public static Task<MediaDetails?> DownloadVideoFromUrlAsync(string url, ILogger logger,
+        bool forceDownload = false, bool updatedYtDl = false, string? username = null, string? password = null)
     {
-        return DownloadVideoFromUrlInternalAsync(url, forceDownload, updatedYtDl, username, password,
+        Guard.IsNotNull(logger);
+        return DownloadVideoFromUrlInternalAsync(url, logger, forceDownload, updatedYtDl, username, password,
             semaphoreAlreadyAcquired: false);
     }
 
-    private static async Task<MediaDetails?> DownloadVideoFromUrlInternalAsync(string url, bool forceDownload,
-        bool updatedYtDl, string? username, string? password, bool semaphoreAlreadyAcquired)
+    private static async Task<MediaDetails?> DownloadVideoFromUrlInternalAsync(string url, ILogger logger,
+        bool forceDownload, bool updatedYtDl, string? username, string? password, bool semaphoreAlreadyAcquired)
     {
         if (!semaphoreAlreadyAcquired)
         {
@@ -51,6 +52,9 @@ public static class YtDownloader
         try
         {
             YtDlpProviderOptions provider = YtDlpProviderOptions.ForUrl(url);
+            string sourceHost = Uri.TryCreate(url, UriKind.Absolute, out Uri? sourceUri)
+                ? sourceUri.Host
+                : "unknown";
             bool hasCredentials = !string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password);
             string[] argumentsAuth = [];
             if (provider.SupportsUsernamePasswordAuthentication &&
@@ -61,7 +65,9 @@ public static class YtDownloader
 
             if (provider.SkipsUsernamePasswordAuthentication && hasCredentials)
             {
-                log.LogInformation("Skipping Instagram username/password auth; yt-dlp Instagram extraction requires session cookies.");
+                logger.LogDebug(
+                    "Skipping username/password authentication for {SourceHost}; this provider requires session cookies",
+                    sourceHost);
             }
 
             string[] userAgentArguments = provider.UserAgentArguments;
@@ -152,17 +158,10 @@ public static class YtDownloader
                     .OrderBy(file => GetPlaylistIndex(file.Name))
                     .FirstOrDefault();
                 fileName = downloadedVideo?.FullName ?? string.Empty;
-                if (downloadedVideo is null)
-                {
-                    throw new InvalidOperationException(
-                        $"yt-dlp did not produce an Instagram video (exit code {dlResult.ExitCode}): {dlResult.StandardError.Trim()}");
-                }
             }
             else if (dlResult.StandardOutput.Length >
                      0) //workarround for some providers (ie tiktok that return weird separated filenames)
             {
-                log.LogInformation("Info: {buffer}", dlResult.StandardOutput);
-
                 string[] output = dlResult.StandardOutput.Split(Environment.NewLine);
 
                 fileName = output[^2];
@@ -177,8 +176,8 @@ public static class YtDownloader
                 }
 
                 Stream stream = File.OpenRead(fileName);
-                log.LogInformation("Downloaded video for URL {Url}, size: {Size} MB", url,
-                    fi.Length / 1024.0f / 1024.0f);
+                logger.LogInformation("Downloaded media from {SourceHost} ({SizeMegabytes:F1} MB)",
+                    sourceHost, fi.Length / 1024.0 / 1024.0);
 
                 try
                 {
@@ -208,7 +207,7 @@ public static class YtDownloader
                 }
                 catch (Exception ex)
                 {
-                    log.LogInformation(ex, "metadata extraction for {url}", url);
+                    logger.LogDebug(ex, "Could not read embedded media metadata from {SourceHost}", sourceHost);
                     return new MediaDetails
                     {
                         Stream = stream,
@@ -218,21 +217,20 @@ public static class YtDownloader
             }
             else
             {
-                if (dlResult.StandardError.Length > 0) // if there is an error try and update yt-dl
+                string diagnostic = SummarizeDiagnostic(dlResult.StandardError);
+                logger.LogWarning(
+                    "yt-dlp produced no media for {SourceHost} (exit code {ExitCode}). Diagnostic: {Diagnostic}",
+                    sourceHost, dlResult.ExitCode, diagnostic);
+
+                if (DateTime.Compare(LastUpdateOfYtDlp, DateTime.Now.AddDays(-1)) < 0)
                 {
-                    log.LogInformation("Error downloading: {buffer}", dlResult.StandardError);
+                    LastUpdateOfYtDlp = DateTime.Now;
+                    await UpdateYtDlpAsync(logger);
 
-                    if (DateTime.Compare(LastUpdateOfYtDlp, DateTime.Now.AddDays(-1)) < 0) //update only once a day
+                    if (!updatedYtDl)
                     {
-                        LastUpdateOfYtDlp = DateTime.Now;
-
-                        await UpdateYtDlpAsync();
-
-                        if (!updatedYtDl)
-                        {
-                            return await DownloadVideoFromUrlInternalAsync(url, forceDownload, true, username, password,
-                                semaphoreAlreadyAcquired: true);
-                        }
+                        return await DownloadVideoFromUrlInternalAsync(url, logger, forceDownload, true, username,
+                            password, semaphoreAlreadyAcquired: true);
                     }
                 }
             }
@@ -258,18 +256,35 @@ public static class YtDownloader
             : int.MaxValue;
     }
 
-    public static async Task UpdateYtDlpAsync()
+    public static async Task UpdateYtDlpAsync(ILogger logger)
     {
-        log.LogInformation("Updating yt-dlp");
+        logger.LogInformation("Updating yt-dlp");
 
-        StringBuilder stdOutBufferUpdate = new();
-
-        _ = await Cli.Wrap("/opt/yt-dlp/bin/python")
+        BufferedCommandResult result = await Cli.Wrap("/opt/yt-dlp/bin/python")
             .WithArguments(updateArguments)
             .WithValidation(CommandResultValidation.None)
-            .WithStandardOutputPipe(PipeTarget.ToStringBuilder(stdOutBufferUpdate))
             .ExecuteBufferedAsync();
 
-        log.LogInformation("Info: {buffer}", stdOutBufferUpdate.ToString());
+        if (result.ExitCode == 0)
+        {
+            logger.LogInformation("yt-dlp update completed successfully");
+        }
+        else
+        {
+            logger.LogWarning("yt-dlp update failed (exit code {ExitCode}). Diagnostic: {Diagnostic}",
+                result.ExitCode, SummarizeDiagnostic(result.StandardError));
+        }
+    }
+
+    private static string SummarizeDiagnostic(string diagnostic)
+    {
+        string redacted = Regex.Replace(diagnostic, @"https?://[^\s""'<>]+", match =>
+        {
+            return Uri.TryCreate(match.Value.TrimEnd('.', ',', ')', ']'), UriKind.Absolute, out Uri? uri)
+                ? $"https://{uri.Host}/[redacted]"
+                : "[URL redacted]";
+        });
+        string singleLine = string.Join(' ', redacted.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return singleLine.Length <= 500 ? singleLine : singleLine[..500];
     }
 }

@@ -1,4 +1,5 @@
-﻿using System.Text.RegularExpressions;
+﻿using CommunityToolkit.Diagnostics;
+using System.Text.RegularExpressions;
 using Telegram.Bot;
 using Telegram.Bot.Exceptions;
 using Telegram.Bot.Polling;
@@ -14,12 +15,12 @@ public partial class TelegramUpdateHandler : IUpdateHandler
     private readonly Scraper _scraper;
     private readonly IReadOnlyList<string> _supportedWebSites;
 
-    public TelegramUpdateHandler(ILogger<TelegramUpdateHandler> logger, AppSettings appSettings,
-        IHttpClientFactory httpClientFactory)
+    public TelegramUpdateHandler(ILogger<TelegramUpdateHandler> logger, ILoggerFactory loggerFactory,
+        AppSettings appSettings, IHttpClientFactory httpClientFactory)
     {
-        ArgumentNullException.ThrowIfNull(appSettings);
+        Guard.IsNotNull(appSettings);
         _logger = logger;
-        _scraper = new Scraper(httpClientFactory, appSettings);
+        _scraper = new Scraper(httpClientFactory, appSettings, loggerFactory);
         _supportedWebSites = appSettings.SupportedWebSites ?? [];
     }
 
@@ -33,14 +34,16 @@ public partial class TelegramUpdateHandler : IUpdateHandler
     public async Task HandlePollingErrorAsync(ITelegramBotClient botClient, Exception exception,
         CancellationToken cancellationToken)
     {
-        string errorMessage = exception switch
+        if (exception is ApiRequestException apiException)
         {
-            ApiRequestException apiException =>
-                $"Telegram API Error:\n[{apiException.ErrorCode}]\n{apiException.Message}",
-            _ => exception.ToString()
-        };
-
-        _logger.LogInformation("Telegram polling error: {ErrorMessage}", errorMessage);
+            _logger.LogWarning(exception,
+                "Telegram polling request failed with API error {ErrorCode}; polling will retry",
+                apiException.ErrorCode);
+        }
+        else
+        {
+            _logger.LogWarning(exception, "Telegram polling failed; polling will retry");
+        }
 
         if (exception is RequestException)
         {
@@ -51,7 +54,7 @@ public partial class TelegramUpdateHandler : IUpdateHandler
     public Task HandleErrorAsync(ITelegramBotClient botClient, Exception exception, HandleErrorSource source,
         CancellationToken cancellationToken)
     {
-        _logger.LogError(exception, "Telegram update handling failed from {Source}", source);
+        _logger.LogError(exception, "Telegram update receiver reported an error (source: {Source})", source);
         return Task.CompletedTask;
     }
 
@@ -75,6 +78,9 @@ public partial class TelegramUpdateHandler : IUpdateHandler
                     continue;
                 }
 
+                _logger.LogInformation(
+                    "Processing link from {SourceHost} in Telegram message {MessageId} (chat {ChatId})",
+                    uri.Host, message.MessageId, message.Chat.Id);
                 await TelegramMessageProcessor.ProcessMessage(
                     _scraper, uri, message, botClient, _logger, cancellationToken);
             }
@@ -85,8 +91,9 @@ public partial class TelegramUpdateHandler : IUpdateHandler
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Failed to process message {Message} in chat {ChatName}",
-                message.Text, message.Chat.Title + message.Chat.Username);
+            _logger.LogError(exception,
+                "Failed to process Telegram message {MessageId} in chat {ChatId} ({ChatType})",
+                message.MessageId, message.Chat.Id, message.Chat.Type);
         }
     }
 

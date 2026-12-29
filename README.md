@@ -20,7 +20,11 @@ To build and push a multi-architecture image for both supported platforms, use D
 docker buildx build --platform linux/amd64,linux/arm64 --target final -t your_image_name --push .
 ```
 
-After that, the bot is up and running, any message that is sent to it or to a group it has access it will process it.
+After that, the bot is up and running, any message that is sent to it or to a group it has access it will process it. Application logs are written as single-line UTC-stamped console output, which Docker captures for `docker logs`:
+
+```powershell
+docker logs --follow <container-name-or-id>
+```
 
 # Fast local development
 

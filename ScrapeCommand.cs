@@ -37,13 +37,13 @@ internal static class ScrapeCommand
 
             AppSettings appSettings = AppSettingsLoader.Load(configuration);
 
-            ApplicationLogging.LoggerFactory = NullLoggerFactory.Instance;
             ServiceCollection serviceCollection = new();
             _ = serviceCollection.AddHttpClient("default", client => client.DefaultRequestHeaders.UserAgent.ParseAdd(
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/107.0.0.0 Safari/537.36 Edg/107.0.1418.35"));
             using ServiceProvider services = serviceCollection.BuildServiceProvider();
 
-            Scraper scraper = new(services.GetRequiredService<IHttpClientFactory>(), appSettings);
+            Scraper scraper = new(services.GetRequiredService<IHttpClientFactory>(), appSettings,
+                NullLoggerFactory.Instance);
             using ScrapedData? data = await scraper.GetScrapedDataFromUrlAsync(uri);
             if (data is null)
             {
@@ -142,7 +142,7 @@ internal static class ScrapeCommand
                         HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized)
                     {
                         using MediaDetails? downloadedMedia = await YtDownloader.DownloadVideoFromUrlAsync(
-                            sourceUrl.AbsoluteUri, forceDownload: true);
+                            sourceUrl.AbsoluteUri, NullLogger.Instance, forceDownload: true);
                         if (downloadedMedia?.Stream is null)
                         {
                             throw new InvalidOperationException(

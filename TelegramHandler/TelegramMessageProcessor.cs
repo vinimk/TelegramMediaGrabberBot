@@ -62,10 +62,8 @@ public static class TelegramMessageProcessor
             exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogError(exception,
-                "Failed to process {Message} in chat {ChatName} (thread {ThreadId})",
-                message.Text,
-                message.Chat.Title + message.Chat.Username,
-                message.MessageThreadId);
+                "Failed to process source {SourceHost} for Telegram message {MessageId} in chat {ChatId} (thread {ThreadId})",
+                uri.Host, message.MessageId, message.Chat.Id, threadId);
         }
         finally
         {
@@ -121,9 +119,9 @@ public static class TelegramMessageProcessor
         catch (Exception exception) when (
             exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogInformation(exception,
-                "Telegram could not download media for {SourceUrl}; retrying with direct downloads",
-                sourceUri);
+            logger.LogWarning(exception,
+                "Telegram could not fetch media from {SourceHost}; retrying with streamed downloads",
+                sourceUri.Host);
 
             albumMedia.Clear();
 
@@ -139,9 +137,9 @@ public static class TelegramMessageProcessor
             catch (Exception retryException) when (
                 retryException is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                logger.LogInformation(retryException,
-                    "Direct media upload failed for {SourceUrl}; trying force-download extraction",
-                    sourceUri);
+                logger.LogWarning(retryException,
+                    "Streamed media upload failed for {SourceHost}; trying force-download extraction",
+                    sourceUri.Host);
 
                 if (!forceDownload)
                 {
@@ -153,6 +151,12 @@ public static class TelegramMessageProcessor
                         logger,
                         cancellationToken,
                         forceDownload: true);
+                }
+                else
+                {
+                    logger.LogError(retryException,
+                        "All media delivery attempts failed for {SourceHost} and Telegram message {MessageId} in chat {ChatId}",
+                        sourceUri.Host, message.MessageId, message.Chat.Id);
                 }
             }
         }

@@ -1,4 +1,5 @@
-﻿using TelegramMediaGrabberBot.Config;
+﻿using CommunityToolkit.Diagnostics;
+using TelegramMediaGrabberBot.Config;
 using TelegramMediaGrabberBot.DataStructures;
 using TelegramMediaGrabberBot.Scrapers.Implementations;
 
@@ -11,17 +12,18 @@ public sealed class Scraper
     private readonly ScraperBase _xScraper;
     private readonly ScraperBase? _blueSkyScraper;
 
-    public Scraper(IHttpClientFactory httpClientFactory, AppSettings appSettings)
+    public Scraper(IHttpClientFactory httpClientFactory, AppSettings appSettings, ILoggerFactory loggerFactory)
     {
-        ArgumentNullException.ThrowIfNull(appSettings);
+        Guard.IsNotNull(appSettings);
 
-        _genericScraper = new GenericScraper(httpClientFactory);
-        _xScraper = new XScraper(httpClientFactory);
+        _genericScraper = new GenericScraper(httpClientFactory, loggerFactory);
+        _xScraper = new XScraper(httpClientFactory, loggerFactory);
         _instagramScraper = new InstagramScraper(
             httpClientFactory,
+            loggerFactory,
             appSettings.InstagramMetadataHosts ?? []);
 
-        _blueSkyScraper = CreateBlueSkyScraper(httpClientFactory, appSettings.BlueSkyAuth);
+        _blueSkyScraper = CreateBlueSkyScraper(httpClientFactory, loggerFactory, appSettings.BlueSkyAuth);
     }
 
     public Task<ScrapedData?> GetScrapedDataFromUrlAsync(Uri uri, bool forceDownload = false)
@@ -58,6 +60,7 @@ public sealed class Scraper
 
     private static BlueSkyScraper? CreateBlueSkyScraper(
         IHttpClientFactory httpClientFactory,
+        ILoggerFactory loggerFactory,
         BlueSkyAuth? authentication)
     {
         if (authentication is null)
@@ -70,7 +73,7 @@ public sealed class Scraper
             throw new InvalidOperationException("Both Bluesky username and password must be configured together.");
         }
 
-        return new BlueSkyScraper(httpClientFactory, userName, password);
+        return new BlueSkyScraper(httpClientFactory, loggerFactory, userName, password);
     }
 
     private static bool IsHostOrSubdomain(string host, string domain) =>

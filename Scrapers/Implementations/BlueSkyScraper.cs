@@ -14,14 +14,16 @@ public class BlueSkyScraper : ScraperBase
 {
     private readonly string _userName;
     private readonly string _password;
+    private readonly ILoggerFactory _loggerFactory;
     private readonly SemaphoreSlim _sessionLock = new(1, 1);
     private ATProtoClient? _atProtocol;
 
-    public BlueSkyScraper(IHttpClientFactory httpClientFactory, string userName, string password) : base(
-        httpClientFactory)
+    public BlueSkyScraper(IHttpClientFactory httpClientFactory, ILoggerFactory loggerFactory,
+        string userName, string password) : base(httpClientFactory, loggerFactory)
     {
         Guard.IsNotNullOrWhiteSpace(userName);
         Guard.IsNotNullOrWhiteSpace(password);
+        _loggerFactory = loggerFactory;
         _userName = userName;
         _password = password;
     }
@@ -120,7 +122,8 @@ public class BlueSkyScraper : ScraperBase
         else if (post.Embed is AppBsky.Embed.VideoView video)
         {
             hasMediaEmbed = true;
-            MediaDetails? mediaDetails = await YtDownloader.DownloadVideoFromUrlAsync(video.Playlist, true);
+            MediaDetails? mediaDetails = await YtDownloader.DownloadVideoFromUrlAsync(video.Playlist, _logger,
+                forceDownload: true);
             if (mediaDetails != null)
             {
                 Media media = new()
@@ -148,7 +151,8 @@ public class BlueSkyScraper : ScraperBase
             }
             else if (record.Media is AppBsky.Embed.VideoView embedVideo)
             {
-                MediaDetails? mediaDetails = await YtDownloader.DownloadVideoFromUrlAsync(embedVideo.Playlist, true);
+                MediaDetails? mediaDetails = await YtDownloader.DownloadVideoFromUrlAsync(embedVideo.Playlist, _logger,
+                    forceDownload: true);
                 if (mediaDetails != null)
                 {
                     Media media = new()
@@ -184,7 +188,7 @@ public class BlueSkyScraper : ScraperBase
                 {
                     JsonOptions = ATProtoJsonContext.DefaultOptions,
                     CborContext = ATProtoCborContext.Default,
-                    LoggerFactory = ApplicationLogging.LoggerFactory,
+                    LoggerFactory = _loggerFactory,
                     AutoRetryOnAuthFailure = true
                 });
 

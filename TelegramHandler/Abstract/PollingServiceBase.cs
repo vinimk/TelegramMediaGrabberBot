@@ -23,13 +23,11 @@ public abstract class PollingServiceBase<TReceiverService> : BackgroundService
         Guard.IsNotNull(appSettings.SupportedWebSites);
         _serviceProvider = serviceProvider;
         _logger = logger;
-
-        ApplicationLogging.LoggerFactory = loggerFactory;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _logger.LogInformation("Starting polling service");
+        _logger.LogInformation("Starting Telegram polling service");
 
         await DoWork(stoppingToken);
     }
@@ -53,9 +51,7 @@ public abstract class PollingServiceBase<TReceiverService> : BackgroundService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Polling failed with exception");
-
-                // Cooldown if something goes wrong
+                _logger.LogError(ex, "Telegram polling loop failed; retrying in {RetryDelaySeconds} seconds", 5);
                 await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
             }
         }

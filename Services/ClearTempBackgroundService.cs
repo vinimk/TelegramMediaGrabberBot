@@ -31,8 +31,8 @@ public class ClearTempBackgroundService : BackgroundService
                 _ = Directory.CreateDirectory("tmp");
                 DirectoryInfo temporaryDirectory = new("tmp");
                 FileInfo[] files = temporaryDirectory.EnumerateFiles("*", SearchOption.AllDirectories).ToArray();
-                _logger.LogInformation("Found {FileCount} temporary files", files.Length);
                 DateTime cutoff = DateTime.UtcNow.AddMinutes(-5);
+                int deletedFileCount = 0;
                 foreach (FileInfo file in files)
                 {
                     try
@@ -40,12 +40,12 @@ public class ClearTempBackgroundService : BackgroundService
                         if (file.CreationTimeUtc < cutoff)
                         {
                             file.Delete();
-                            _logger.LogInformation("Deleted {File}", file.FullName);
+                            deletedFileCount++;
                         }
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogError(ex, "Failed to delete {file}", file.FullName);
+                        _logger.LogError(ex, "Failed to delete expired temporary file {FileName}", file.Name);
                     }
                 }
 
@@ -61,13 +61,18 @@ public class ClearTempBackgroundService : BackgroundService
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogError(ex, "Failed to delete {directory}", directory.FullName);
+                        _logger.LogError(ex, "Failed to remove empty temporary directory {DirectoryName}",
+                            directory.Name);
                     }
                 }
+
+                _logger.LogInformation(
+                    "Temporary-file cleanup scanned {FileCount} files and removed {DeletedFileCount} expired files",
+                    files.Length, deletedFileCount);
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed");
+                _logger.LogError(ex, "Temporary-file cleanup failed");
             }
         }
     }

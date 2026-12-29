@@ -1,3 +1,4 @@
+using CommunityToolkit.Diagnostics;
 using Microsoft.Extensions.Configuration;
 
 namespace TelegramMediaGrabberBot.Config;
@@ -6,7 +7,7 @@ public static class AppSettingsLoader
 {
     public static AppSettings Load(IConfiguration configuration)
     {
-        ArgumentNullException.ThrowIfNull(configuration);
+        Guard.IsNotNull(configuration);
 
         TelegramBotConfig telegramBotConfig = new()
         {

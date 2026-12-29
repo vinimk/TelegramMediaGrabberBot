@@ -5,7 +5,8 @@ using Media = TelegramMediaGrabberBot.DataStructures.Medias.Media;
 
 namespace TelegramMediaGrabberBot.Scrapers.Implementations;
 
-public class XScraper(IHttpClientFactory httpClientFactory) : ScraperBase(httpClientFactory)
+public class XScraper(IHttpClientFactory httpClientFactory, ILoggerFactory loggerFactory)
+    : ScraperBase(httpClientFactory, loggerFactory)
 {
 
     public override Task<ScrapedData?> ExtractContentAsync(Uri url, bool forceDownload = false)
@@ -57,7 +58,7 @@ public class XScraper(IHttpClientFactory httpClientFactory) : ScraperBase(httpCl
         }
         catch (Exception ex)
         {
-            _logger.LogInformation(ex, "Failed to extract content from Fx API");
+            _logger.LogWarning(ex, "Failed to extract content from the X API for {SourceHost}", url.Host);
         }
 
         return null;
