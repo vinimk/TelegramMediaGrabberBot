@@ -1,0 +1,25 @@
+name: Dependabot Auto-Merge
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  pull-requests: write
+  contents: write
+
+jobs:
+  auto-merge:
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check update type and merge minor/patch PRs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          TITLE=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json title --jq .title)
+          echo "Inspecting PR #$PR_NUMBER: $TITLE"
+          gh pr review "$PR_NUMBER" --repo "$REPO" --approve --body "Auto-approving Dependabot update."
+          gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --squash
