@@ -26,9 +26,12 @@ public partial class TelegramUpdateHandler : IUpdateHandler
 
     public Task HandleUpdateAsync(ITelegramBotClient botClient, Update update, CancellationToken cancellationToken)
     {
-        return update.Message is { } message
-            ? HandleMessageAsync(botClient, message, cancellationToken)
-            : Task.CompletedTask;
+        if (update.Message is { Text: { } text } message)
+        {
+            DispatchMessage(botClient, message, text, cancellationToken);
+        }
+
+        return Task.CompletedTask;
     }
 
     public async Task HandlePollingErrorAsync(ITelegramBotClient botClient, Exception exception,
@@ -58,16 +61,15 @@ public partial class TelegramUpdateHandler : IUpdateHandler
         return Task.CompletedTask;
     }
 
-    private async Task HandleMessageAsync(ITelegramBotClient botClient, Message message,
+    // Starts the work for each message without awaiting it, so the receiver can pick up the next
+    // update right away. The started tasks log their own failures (see HandleAcendeCommandAsync and
+    // TelegramMessageProcessor.ProcessMessage). The try/catch below only covers the synchronous
+    // dispatch (URL parsing and task start-up), not the background work.
+    private void DispatchMessage(ITelegramBotClient botClient, Message message, string text,
         CancellationToken cancellationToken)
     {
         try
         {
-            if (message.Text is not { } text)
-            {
-                return;
-            }
-
             _ = HandleAcendeCommandAsync(botClient, message, text, cancellationToken);
 
             foreach (Match match in UrlRegex().Matches(text))
@@ -85,19 +87,15 @@ public partial class TelegramUpdateHandler : IUpdateHandler
                     _scraper, uri, message, botClient, _logger, cancellationToken);
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
         catch (Exception exception)
         {
             _logger.LogError(exception,
-                "Failed to process Telegram message {MessageId} in chat {ChatId} ({ChatType})",
+                "Failed to dispatch Telegram message {MessageId} in chat {ChatId} ({ChatType})",
                 message.MessageId, message.Chat.Id, message.Chat.Type);
         }
     }
 
-    private static async Task HandleAcendeCommandAsync(ITelegramBotClient botClient, Message message,
+    private async Task HandleAcendeCommandAsync(ITelegramBotClient botClient, Message message,
         string text, CancellationToken cancellationToken)
     {
         if (text.Split('@', 2)[0] != "/acende")
@@ -105,7 +103,17 @@ public partial class TelegramUpdateHandler : IUpdateHandler
             return;
         }
 
-        await SendRojaoAsync(botClient, message, cancellationToken);
+        try
+        {
+            await SendRojaoAsync(botClient, message, cancellationToken);
+        }
+        catch (Exception exception) when (
+            exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(exception,
+                "Failed to handle /acende command for Telegram message {MessageId} in chat {ChatId}",
+                message.MessageId, message.Chat.Id);
+        }
     }
 
     private static async Task SendRojaoAsync(ITelegramBotClient botClient, Message message,
