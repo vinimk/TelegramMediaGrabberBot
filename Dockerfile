@@ -24,15 +24,17 @@ WORKDIR /app
 FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS build
 RUN apk add --no-cache clang build-base zlib-dev
 WORKDIR /src
-COPY ["TelegramMediaGrabberBot.csproj", "."]
+COPY ["src/TelegramMediaGrabberBot/TelegramMediaGrabberBot.csproj", "TelegramMediaGrabberBot/"]
+COPY ["src/TelegramMediaGrabberBot/CarpaNet.BuildTasks.targets", "TelegramMediaGrabberBot/"]
 COPY ["nuget.config", "."]
-#COPY ["./NuGet", "./NuGet"]
+COPY ["Directory.Build.props", "."]
+COPY ["Directory.Packages.props", "."]
 
-RUN dotnet restore "./TelegramMediaGrabberBot.csproj"
+RUN dotnet restore "./TelegramMediaGrabberBot/TelegramMediaGrabberBot.csproj"
 
 ARG BUILD_CONFIGURATION=Release
-COPY . .
-WORKDIR "/src/."
+COPY ["src/TelegramMediaGrabberBot", "TelegramMediaGrabberBot/"]
+WORKDIR "/src"
 
 FROM build AS publish
 ARG BUILD_CONFIGURATION=Release
@@ -43,7 +45,7 @@ RUN ARCH="${TARGETARCH:-$(uname -m)}" && \
         arm64|aarch64) RID=linux-musl-arm64 ;; \
         *) echo "Unsupported Docker target architecture: $ARCH" >&2; exit 1 ;; \
     esac && \
-    dotnet publish "TelegramMediaGrabberBot.csproj" -c "$BUILD_CONFIGURATION" -r "$RID" -o /app/publish -p:PublishAot=true -p:UseAppHost=true --verbosity normal
+    dotnet publish "TelegramMediaGrabberBot/TelegramMediaGrabberBot.csproj" -c "$BUILD_CONFIGURATION" -r "$RID" -o /app/publish -p:PublishAot=true -p:UseAppHost=true --verbosity normal
 
 FROM base AS final
 WORKDIR /app
@@ -58,4 +60,4 @@ ENV DOTNET_USE_POLLING_FILE_WATCHER=1 \
     DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
 COPY --from=build /usr/share/dotnet /usr/share/dotnet
 COPY --from=build /src /src
-ENTRYPOINT ["/usr/share/dotnet/dotnet", "watch", "run", "--project", "/src/TelegramMediaGrabberBot.csproj"]
+ENTRYPOINT ["/usr/share/dotnet/dotnet", "watch", "run", "--project", "/src/TelegramMediaGrabberBot/TelegramMediaGrabberBot.csproj"]

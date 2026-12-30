@@ -1,8 +1,15 @@
 # TelegramMediaGrabberBot
-This bot once added will download posts, medias(video/images) from various websites (including instagram, tiktok, youtube shorts, etc) and send to your group/chat, this removes the necessity of the users to leave the chat to another app to see this kind of content, this also fixes that a lot of websites have the preview broken, since the media will be sent fully.
-This project is configured to run in Docker, which provides yt-dlp and FFmpeg. The current default download paths use the existing yt-dlp implementation; gallery-dl remains in the codebase and image but is not currently used by the normal scraper routes.
 
-# Usage and deploy
+TelegramMediaGrabberBot downloads posts and media from supported providers and sends the content directly into Telegram chats or groups. It also improves delivery for providers whose native previews are broken or incomplete.
+This project is configured to run in Docker, which provides yt-dlp and FFmpeg. The current default download routes use yt-dlp; gallery-dl remains in the image and codebase for future or specialized routing.
+
+## Documentation
+
+- [Deployment](docs/deployment.md)
+- [Local development](docs/development.md)
+- [Provider integration tests](docs/integration-tests.md)
+
+# Usage and deployment
 
 First, create a Telegram bot with @BotFather and make sure it is allowed to see group messages (configure the bot's privacy setting with BotFather). The bot processes supported links in any chat where it can receive messages.
 
@@ -83,7 +90,7 @@ For faster local iterations, build the SDK-backed local target. It runs `dotnet 
 
 ```powershell
 docker build --target local -t telegram-media-grabber:local .
-docker run --rm --env-file .env -v "${PWD}:/src" -w /src telegram-media-grabber:local
+docker run --rm --env-file .env -v "${PWD}/src/TelegramMediaGrabberBot:/src/TelegramMediaGrabberBot" telegram-media-grabber:local
 ```
 
 A plain `docker build` defaults to the SDK-backed local stage and skips Native AOT. Use `--target final` only when building the production image; that stage publishes the musl Native AOT executable.
@@ -96,14 +103,14 @@ The application targets .NET 11 and uses the stable C# 15 language version selec
 
 Integration tests run on the host and use `docker run` to execute the scraper mode. Set `SCRAPER_DOCKER_LOCAL=true` to use the SDK-backed local image for iteration; this skips Native AOT publish. The default mode runs the production Native AOT image for final validation. The container performs extraction, downloads every extracted media item, and uses `ffprobe` to confirm that each file contains a decodable image or video stream before returning structured JSON. The host-side tests require positive downloaded-byte counts and validated media alongside the source, media types, and Telegram-formatted caption. They do not contact Telegram.
 
-Choose public post URLs and put them in `IntegrationTests/provider-urls.env` (start from `IntegrationTests/provider-urls.env.example`). Each non-empty provider URL is included in test discovery. Instagram supports separate post and Reels fixtures. Bluesky credentials in the env file are passed only into the Docker container. The active yt-dlp route does not use the gallery-dl cookie-file option. Build the local image for iteration, then run the integration project from Visual Studio Test Explorer or the command line:
+Choose public post URLs and put them in `tests/TelegramMediaGrabberBot.IntegrationTests/provider-urls.env` (start from `tests/TelegramMediaGrabberBot.IntegrationTests/provider-urls.env.example`). Each non-empty provider URL is included in test discovery. Instagram supports separate post and Reels fixtures. Bluesky credentials in the env file are passed only into the Docker container. The active yt-dlp route does not use the gallery-dl cookie-file option. Build the local image for iteration, then run the integration project from Visual Studio Test Explorer or the command line:
 
 ```powershell
-Copy-Item IntegrationTests/provider-urls.env.example IntegrationTests/provider-urls.env
+Copy-Item tests/TelegramMediaGrabberBot.IntegrationTests/provider-urls.env.example tests/TelegramMediaGrabberBot.IntegrationTests/provider-urls.env
 # Edit provider-urls.env with fixture URLs and credentials.
 docker build --target local -t telegram-media-grabber:local .
 $env:SCRAPER_DOCKER_LOCAL = "true"
-dotnet test IntegrationTests/TelegramMediaGrabberBot.IntegrationTests.csproj
+dotnet test tests/TelegramMediaGrabberBot.IntegrationTests/TelegramMediaGrabberBot.IntegrationTests.csproj
 ```
 
-The tests automatically locate `IntegrationTests/provider-urls.env`; set `PROVIDER_TEST_ENV_FILE` if it is elsewhere. To use a differently tagged app image, set `SCRAPER_DOCKER_IMAGE`. A named Docker volume (`telegram-media-grabber-test-data`) is shared by scraper runs; override it with `SCRAPER_DOCKER_DATA_VOLUME`. Although the gallery-dl downloader supports an externally mounted cookie file, the normal scraper routes currently use yt-dlp and do not pass that cookie file through. The `--scrape <url>` mode prints a single JSON result and exits without starting Telegram polling. It returns a nonzero status if an extracted media item cannot be downloaded, exceeds 50 MB, or cannot be decoded by `ffprobe`; diagnostics are written to standard error.
+The tests automatically locate `tests/TelegramMediaGrabberBot.IntegrationTests/provider-urls.env`; set `PROVIDER_TEST_ENV_FILE` if it is elsewhere. To use a differently tagged app image, set `SCRAPER_DOCKER_IMAGE`. A named Docker volume (`telegram-media-grabber-test-data`) is shared by scraper runs; override it with `SCRAPER_DOCKER_DATA_VOLUME`. Although the gallery-dl downloader supports an externally mounted cookie file, the normal scraper routes currently use yt-dlp and do not pass that cookie file through. The `--scrape <url>` mode prints a single JSON result and exits without starting Telegram polling. It returns a nonzero status if an extracted media item cannot be downloaded, exceeds 50 MB, or cannot be decoded by `ffprobe`; diagnostics are written to standard error.

@@ -10,10 +10,19 @@
 *.userosscache
 *.sln.docstates
 appsettings.Development.json
-IntegrationTests/provider-urls.env
-.env
-.env.*
-!.env.example
+
+# Environment files and provider credentials
+**/.env
+**/.env.*
+!**/.env.example
+**/*.env
+**/*.env.*
+!**/*.env.example
+
+# Exported or mounted credential files
+**/*cookies*.txt
+**/*.secret
+**/*.credentials
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs

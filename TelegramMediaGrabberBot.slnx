@@ -1,4 +1,4 @@
-<Solution>
-  <Project Path="IntegrationTests/TelegramMediaGrabberBot.IntegrationTests.csproj" />
-  <Project Path="TelegramMediaGrabberBot.csproj" />
+﻿<Solution>
+  <Project Path="src/TelegramMediaGrabberBot/TelegramMediaGrabberBot.csproj" />
+  <Project Path="tests/TelegramMediaGrabberBot.IntegrationTests/TelegramMediaGrabberBot.IntegrationTests.csproj" />
 </Solution>
